@@ -1,5 +1,6 @@
 -- Pin Omarchy menus and launchers to the top screen (DSI-1).
--- Rollback: restore ~/.config/hypr/hyprland.lua.bak-menudp1 and remove this file.
+-- Rollback for the no-warp change: restore ~/.config/hypr/duo-dsi1-menus.lua.bak-nowarp
+-- (and hyprland.lua.bak-nowarp if the require line was changed).
 
 local TOP = "DSI-1"
 local BOTTOM = "DP-1"
@@ -11,6 +12,13 @@ local PINNED = {
   ["omarchy-emojis"] = true,
   ["omarchy-clipboard"] = true,
 }
+
+
+-- Touching the deck focuses DP-1; bouncing focus back to DSI-1 would
+-- otherwise warp the pointer to the monitor centre. In 0.57.2,
+-- cursor:no_warps covers hl.dsp.focus({ monitor = ... });
+-- cursor:warp_on_monitor_change = 0 does not (different code path).
+hl.config({ cursor = { no_warps = true } })
 
 local function focus_top()
   hl.dispatch(hl.dsp.focus({ monitor = TOP }))

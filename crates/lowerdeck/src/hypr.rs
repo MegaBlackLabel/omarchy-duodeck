@@ -108,17 +108,20 @@ pub fn parse_monitors(text: &str, monitor: &str) -> Option<i64> {
     None
 }
 
-/// Keeps `cursor:hide_on_touch` off at runtime: sets it now and again after
-/// every Hyprland config reload (`configreloaded>>` on socket2). Hyprland
-/// marks every touch as the last input and hides the cursor until the next
-/// pointer motion, so driving the pointer from the touch screen flickers it;
-/// a reload (Omarchy rewrites toggle files under ~/.local/state that the
-/// config sources) silently restores the default. Nothing is written to disk.
+/// Keeps `cursor:hide_on_touch` off and `cursor:no_warps` on at runtime:
+/// sets them now and again after every Hyprland config reload
+/// (`configreloaded>>` on socket2). Hyprland marks every touch as the last
+/// input and hides the cursor until the next pointer motion, so driving the
+/// pointer from the touch screen flickers it. Focusing DSI-1 after a deck
+/// touch would also warp the pointer to the monitor centre unless no_warps
+/// is on. A reload (Omarchy rewrites toggle files under ~/.local/state that
+/// the config sources) silently restores the defaults. Nothing is written
+/// to disk here; the user config also sets no_warps.
 pub fn spawn_cursor_keeper() {
     let apply = || {
         spawn_cmd(
             "hyprctl",
-            &["eval", "hl.config({ cursor = { hide_on_touch = false } })"],
+            &["eval", "hl.config({ cursor = { hide_on_touch = false, no_warps = true } })"],
         )
     };
     let (Ok(xdg), Ok(sig)) = (
@@ -137,7 +140,7 @@ pub fn spawn_cursor_keeper() {
                 for line in BufReader::new(stream).lines() {
                     match line {
                         Ok(l) if l.starts_with("configreloaded") => {
-                            log::info!("lowerdeck: config reloaded; hide_on_touch off again");
+                            log::info!("lowerdeck: config reloaded; hide_on_touch off, no_warps on again");
                             apply();
                         }
                         Ok(_) => {}

@@ -116,6 +116,11 @@ Not done; no packages installed.
   - フォーカス固定は Lua の `monitor.focused` だけでは戻らなかった。`duo-pin-dsi1.service` が socket2 の `focusedmon>>DP-1` を見て DSI-1 に戻す（有効化済み）。focus 後にメニューは DSI-1。同一瞬間の summon はまだ DP-1 に載ることがある。
   - DPMS off/on（両画面）でも lowerdeck layer は同じ pid のまま残った。
 - ロールバック: `~/.config/hypr/hyprland.lua.bak-menudp1` を戻し `duo-dsi1-menus.lua` を削除。`systemctl --user disable --now duo-pin-dsi1.service lowerdeck-watchdog.timer`。`~/.local/bin/duo-lowerdeck.sh.bak-menudp1` と `lowerdeck.bak-pre-heal` を戻す。
+
+## カーソルが中央に戻る (2026-12-06 02:04 JST Asia/Tokyo)
+- 原因: `duo-pin-dsi1` が DP-1 タッチで移った focus を DSI-1 に戻すとき、Hyprland 0.57.2 の `hl.dsp.focus({ monitor = ... })` がポインタをモニタ中央へワープしていた（実測: 400,200 → DP-1 中央 400,975 → DSI-1 中央 600,350）。Omarchy 既定は `cursor:warp_on_change_workspace = 1`、`warp_on_monitor_change = -1`（前者に追従）。`warp_on_monitor_change = 0` はこの focus 経路では無効。`cursor:no_warps = true` なら focusmonitor でもワープしない。
+- 修正: ユーザー Hypr の `duo-dsi1-menus.lua` で `hl.config({ cursor = { no_warps = true } })`。lowerdeck の cursor keeper も reload 時に同じ設定を掛け直す。メニューは DSI-1 のまま。
+- 検証 2026-12-06 02:04 JST Asia/Tokyo（uinput `lowerdeck-vtouch` を DP-1 に live map）: パッドで 250,180 → 563,180、再タッチ後 595,180（中央へ戻らず）。そのあとメニューは DSI-1。restack は同じ pid で dismiss の上。仮想デバイスは削除済み。バックアップ `~/.config/hypr/{hyprland.lua,duo-dsi1-menus.lua}.bak-nowarp` と `~/.local/bin/lowerdeck.bak-nowarp`。バイナリ sha256 `01cb348776f2b3005f806b1bdcd10f77d26ad107967ac50aaaf2c1f40946b28f`。
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
