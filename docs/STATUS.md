@@ -26,6 +26,12 @@ Behaviour modelled on Omarchy Pocket's pad as described in its docs (no code use
 - On the Duo (injected ft5x06 events, alacritty with SGR mouse reporting on DSI-1): pointer moves (`hyprctl cursorpos`, e.g. 100 px slow → 106 px, 300 px fast → 630 px), tap → button 0 press/release, two-finger tap → button 2, two-finger drag up/down → 8 wheel-down / wheel-up reports, double tap → two clicks, tap-drag → press at col 11 / release at col 33, Left/Middle/Right buttons → 0/1/2.
 - **Cursor flicker with real fingers:** Hyprland 0.57 sets "last input was touch" on every touch down/move/up and clears it on every pointer motion (virtual pointer included); with `cursor:hide_on_touch = true` (the default) the cursor is hidden and shown alternately while a finger drives the pad. Fix: `cursor:hide_on_touch = false` (see the report); nothing on the client side can stop the compositor from seeing the touches.
 
+## フルスクリーン / Full-screen deck (2026-12-05 16:40 JST)
+- Default since `height = 0`: the layer covers the whole bottom output, `xywh 0 675 800 600` on DP-1 (all four anchors, exclusive zone −1). `height = <px>` restores the compact bottom panel.
+- Arrangement follows Omarchy Pocket's lower screen (see DESIGN.md §12): function row (≈0.083H) / 4 key rows / trackpad between four round buttons (Mic, Move=Hold, Keyboard, Close); the Keyboard round button swaps to the pad view (function row with workspaces 1–5, tile and panel icons; big trackpad; terminal / bot / + tiles).
+- On the Duo (injected touches): keys `q p ⇧a` → `qpA`; function-row Esc → `^[`, ^C → `^C`; trackpad in the keys view moves the pointer (600→1018 px) and taps click; Keyboard round → pad view and back; pad-view drag moves the pointer (350→93 px); Mic → "not implemented" log; workspace buttons switch DSI-1 (`hyprctl --batch` focusing DSI-1 first, otherwise Hyprland creates the workspace on DP-1).
+- Stubs: Mic, Bot, +, and the Display / Link / Bluetooth / Wifi / Volume / Battery panels (log only).
+
 ## 未検証 / Still untested
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).

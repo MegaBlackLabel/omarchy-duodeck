@@ -112,7 +112,8 @@ impl Keyboard {
             StripItem::Workspace(n) => {
                 // The main monitor owns workspace ids 1-10 (Omarchy's
                 // per-monitor blocks), so slot n is id n there.
-                crate::hypr::dispatch(&format!("hl.dsp.focus({{ workspace = \"{n}\" }})"));
+                let monitor = self.config.main_output.clone();
+                crate::hypr::focus_workspace(&monitor, n as u32);
                 self.active_ws = Some(n);
             }
             StripItem::Tile => crate::hypr::spawn_cmd("omarchy-hyprland-workspace-layout-toggle", &[]),

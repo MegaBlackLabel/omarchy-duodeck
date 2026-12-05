@@ -125,6 +125,16 @@ pub fn dispatch(arg: &str) {
     }
 }
 
+/// Shows workspace `id` on `monitor`: focuses the monitor first (as Omarchy's
+/// `o.workspaces.focus` does), otherwise Hyprland creates the workspace on
+/// whichever monitor has focus — usually the deck's own after a touch.
+pub fn focus_workspace(monitor: &str, id: u32) {
+    let batch = format!(
+        "dispatch hl.dsp.focus({{ monitor = \"{monitor}\" }}) ; dispatch hl.dsp.focus({{ workspace = \"{id}\" }})"
+    );
+    spawn_cmd("hyprctl", &["--batch", &batch]);
+}
+
 /// Runs `<cmd> <args...>` without waiting. Logs a warning on spawn error.
 pub fn spawn_cmd(cmd: &str, args: &[&str]) {
     match Command::new(cmd).args(args).spawn() {
