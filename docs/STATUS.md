@@ -79,16 +79,18 @@ Not done; no packages installed.
 | Dictation backend | Mic button | Not configured/installed |
 | `upower` | Battery panel | Not installed |
 
-## パッケージと自動起動 / Packages and autostart (2026-12-05 21:10 JST)
+## パッケージと自動起動 / Packages and autostart (2026-12-05 21:50 JST)
 
 - Installed from official extra (2026-12-05): socat 1.8.1.3-2, xdg-terminal-exec 0.14.4-1, upower 1.91.5-1; enabled `upower.service` (system).
 - dictation was NOT installed: omarchy-dictation wants voxtype / hex / superwhisper via `omarchy-pkg-add *-bin` and then downloads a speech model (`voxtype setup --download` / `hex model install`). Those packages are not in official repos; leave Mic as `omarchy-dictation toggle` until a backend is chosen without a large model download.
-- Autostart switch is prepared: launcher is `scripts/duo-lowerdeck.sh` (install to `~/.local/bin/duo-lowerdeck.sh`), unit name `lowerdeck` (not `lowerdeck-test`). Planned: backup `~/.config/hypr/autostart.lua.bak-wvkbd` and replace the `duo-osk.sh` launch line with `o.launch_on_start("/home/alarm/.local/bin/duo-lowerdeck.sh")`. Apply + reboot were blocked when SSH to the Duo/Tailscale hop dropped; do not treat this as already switched.
-- Rollback (one line): `cp ~/.config/hypr/autostart.lua.bak-wvkbd ~/.config/hypr/autostart.lua && systemctl --user stop lowerdeck.service; ~/.local/bin/duo-osk.sh`  (duo-osk.sh and wvkbd stay installed).
-- Reboot verification: still pending as of 2026-12-05 21:10 JST.
+- Autostart applied 2026-12-05 21:44 JST: backup `~/.config/hypr/autostart.lua.bak-wvkbd`; launch line is `o.launch_on_start("/home/alarm/.local/bin/duo-lowerdeck.sh")`. Unit name `lowerdeck` (not `lowerdeck-test`). `duo-osk.sh` and wvkbd stay installed as rollback.
+- Rollback (one line): `cp ~/.config/hypr/autostart.lua.bak-wvkbd ~/.config/hypr/autostart.lua && systemctl --user stop lowerdeck.service; ~/.local/bin/duo-osk.sh`
+- Reboot verification (2026-12-05 21:47 JST, up 138s): `lowerdeck` active on DP-1 at `0 675 800 600`; `duo-wvkbd` and `lowerdeck-test` inactive; both monitors up (DSI-1 ws 1, DP-1 ws 11); `cursor:hide_on_touch` is false; quiet fan still on (`pwm1_enable=1`, `pwm1=60`, `fan1=6835`).
+- Injected drag-and-drop (pad view, after three-finger swipe change): tap-drag emits BTN_LEFT click, then BTN_LEFT held across motion and release; Move (left-hold) + one-finger drag keeps BTN_LEFT down while moving. Real-app (file manager / browser) and keys-view trackpad D&D still need a hand check.
+- Battery icon still runs `omarchy-notification-battery`: after upower, `omarchy-shell shell toggle omarchy.power` returns 0 but adds no new layer, so the panel tap was not switched back.
 
 ## 未検証 / Still untested
-- Real drag-and-drop on the Duo by hand: use tap-drag and Left + a second finger, in a GUI app such as a file manager or browser, from both the pad view and the keys-view trackpad. Also confirm tap-drag still works after the three-finger swipe change.
+- Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
 - Virtual keyboard keymap switching for ¥/£/• in real apps.
