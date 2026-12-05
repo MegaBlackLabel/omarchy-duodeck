@@ -79,7 +79,16 @@ Not done; no packages installed.
 | Dictation backend | Mic button | Not configured/installed |
 | `upower` | Battery panel | Not installed |
 
+## パッケージと自動起動 / Packages and autostart (2026-12-05 21:10 JST)
+
+- Installed from official extra (2026-12-05): socat 1.8.1.3-2, xdg-terminal-exec 0.14.4-1, upower 1.91.5-1; enabled `upower.service` (system).
+- dictation was NOT installed: omarchy-dictation wants voxtype / hex / superwhisper via `omarchy-pkg-add *-bin` and then downloads a speech model (`voxtype setup --download` / `hex model install`). Those packages are not in official repos; leave Mic as `omarchy-dictation toggle` until a backend is chosen without a large model download.
+- Autostart switch is prepared: launcher is `scripts/duo-lowerdeck.sh` (install to `~/.local/bin/duo-lowerdeck.sh`), unit name `lowerdeck` (not `lowerdeck-test`). Planned: backup `~/.config/hypr/autostart.lua.bak-wvkbd` and replace the `duo-osk.sh` launch line with `o.launch_on_start("/home/alarm/.local/bin/duo-lowerdeck.sh")`. Apply + reboot were blocked when SSH to the Duo/Tailscale hop dropped; do not treat this as already switched.
+- Rollback (one line): `cp ~/.config/hypr/autostart.lua.bak-wvkbd ~/.config/hypr/autostart.lua && systemctl --user stop lowerdeck.service; ~/.local/bin/duo-osk.sh`  (duo-osk.sh and wvkbd stay installed).
+- Reboot verification: still pending as of 2026-12-05 21:10 JST.
+
 ## 未検証 / Still untested
+- Real drag-and-drop on the Duo by hand: use tap-drag and Left + a second finger, in a GUI app such as a file manager or browser, from both the pad view and the keys-view trackpad. Also confirm tap-drag still works after the three-finger swipe change.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
 - Virtual keyboard keymap switching for ¥/£/• in real apps.
