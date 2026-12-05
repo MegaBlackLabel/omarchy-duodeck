@@ -32,6 +32,13 @@ Behaviour modelled on Omarchy Pocket's pad as described in its docs (no code use
 - On the Duo (injected touches): keys `q p ⇧a` → `qpA`; function-row Esc → `^[`, ^C → `^C`; trackpad in the keys view moves the pointer (600→1018 px) and taps click; Keyboard round → pad view and back; pad-view drag moves the pointer (350→93 px); Mic → "not implemented" log; workspace buttons switch DSI-1 (`hyprctl --batch` focusing DSI-1 first, otherwise Hyprland creates the workspace on DP-1).
 - Stubs: Mic, Bot, +, and the Display / Link / Bluetooth / Wifi / Volume / Battery panels (log only).
 
+## Pad 追加 / Three-finger swipe & cursor flicker (2026-12-05 16:25 JST)
+- Two-finger tap = right click (BTN_RIGHT), three-finger tap = middle, unchanged.
+- **Three-finger swipe** = wheel scrolling in steps: the fingers' mean travel past the 8 px slop, one step per `swipe-step` (30 px), along the dominant axis, natural direction like the two-finger scroll; sent as `axis_source(wheel)` + `axis_discrete` (value 15 a step). Two-finger scroll stays smooth (finger source + axis_stop). 3 new unit tests.
+- On the Duo (alacritty SGR mouse reports): swipe up 200 px → 5× wheel-down (65), down → 6× 64, left → 6× 67, right → 6× 66; two-finger tap → button 2; tap → button 0.
+- **Flicker root cause:** `cursor:hide_on_touch` had silently returned to `true` (`set: false`) without a Hyprland restart — a config reload. Omarchy rewrote `~/.local/state/omarchy/toggles/hypr/bar-glassy.lua` (sourced by the config) at 16:09:29 together with `~/.config/omarchy/shell.json`, and with `misc:disable_autoreload = false` that reload restores every runtime-only value. The scroll path itself sends only axis events (no warp, no cursor shape or surface change); with hide_on_touch on, a two-finger scroll keeps the cursor hidden because touches mark "last input = touch" and axis events don't clear it, while one-finger moves alternate hide/show.
+- Mitigation (runtime only, `keep-cursor-visible = true` by default): lowerdeck sets `hl.config({ cursor = { hide_on_touch = false } })` via `hyprctl eval` at start and again on every `configreloaded` event from socket2 (verified with `hyprctl reload`). The persistent fix is a line in the user's Hyprland config (not applied).
+
 ## 未検証 / Still untested
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
