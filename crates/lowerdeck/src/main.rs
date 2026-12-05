@@ -9,6 +9,7 @@ mod keyboard;
 mod pad;
 mod pad_view;
 mod render;
+mod status_watch;
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
 use gpui::{

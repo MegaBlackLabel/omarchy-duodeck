@@ -1,0 +1,16 @@
+omarchy-lowerdeck
+=================
+
+Omarchy logo
+------------
+The top-left button of the shortcut row draws the Omarchy mark. It is not
+bundled: lowerdeck draws glyph U+E900 ("omarchy") of the `omarchy` icon font
+that every Omarchy install ships at /usr/share/fonts/omarchy/omarchy.ttf --
+the same glyph Omarchy's own bar uses for its menu button
+(shell/plugins/menu/BarWidget.qml).
+
+Source: https://github.com/omacom/omarchy (default/fonts/omarchy/omarchy.ttf,
+last changed in commit ba7127995a38ac81ba4b9bf5252496549933b1f7; seen on
+Omarchy package 4.6.0-1).
+Omarchy is MIT licensed: Copyright (c) David Heinemeier Hansson.
+"Omarchy" and its logo are by DHH / 37signals.

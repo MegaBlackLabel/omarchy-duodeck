@@ -61,6 +61,7 @@ pub struct Keyboard {
     pub height: f32,
     pub deck: Option<DeckLayout>,
     pub active_ws: Option<u8>,
+    pub status: lowerdeck_core::status::Status,
     pub hold_drag: bool,
     pub font_scale: f32,
     keys_height: f32,
@@ -139,6 +140,7 @@ impl Keyboard {
             height: 0.0,
             deck: None,
             active_ws: None,
+            status: Default::default(),
             hold_drag: false,
             font_scale,
             keys_height: 0.0,
@@ -201,6 +203,24 @@ impl Keyboard {
                 }
             });
             k._tasks.push(ws_task);
+        }
+
+        // Status icons (battery, Wi-Fi, Bluetooth, volume) for the pad view.
+        if k.full {
+            let (st_tx, st_rx) = async_channel::unbounded::<lowerdeck_core::status::Status>();
+            let interval = std::time::Duration::from_secs(k.config.status_interval_s.max(1));
+            crate::status_watch::spawn_status_watcher(interval, move |st| {
+                let _ = st_tx.try_send(st);
+            });
+            let st_task = cx.spawn(async move |this, cx| {
+                while let Ok(st) = st_rx.recv().await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.status = st;
+                        cx.notify();
+                    });
+                }
+            });
+            k._tasks.push(st_task);
         }
 
         k

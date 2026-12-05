@@ -97,11 +97,27 @@ impl Keyboard {
         self.chord = Some((format!("sent ^{}", c.to_ascii_uppercase()), std::time::Instant::now()));
     }
 
+    /// Expands `{shell}` / `{panel}` in a configured command line.
+    fn expand(&self, template: &str, panel: Option<&str>) -> String {
+        let mut cmd = template.replace("{shell}", &self.config.omarchy_shell);
+        if let Some(p) = panel {
+            cmd = cmd.replace("{panel}", p);
+        }
+        cmd
+    }
+
+    /// Runs a configured command on the main monitor (so windows and panels
+    /// open on the top screen, not on the deck's own).
+    fn run_on_main(&self, tag: &str, template: &str, panel: Option<&str>) {
+        let cmd = self.expand(template, panel);
+        crate::hypr::run_sh(tag, &cmd, Some(&self.config.main_output));
+    }
+
     fn strip_action(&mut self, item: StripItem, cx: &mut Context<Keyboard>) {
         match item {
             StripItem::Menu => {
-                let cmd = self.config.menu_command.clone();
-                crate::hypr::spawn_cmd(&cmd, &[]);
+                let t = self.config.menu_command.clone();
+                self.run_on_main("menu", &t, None);
             }
             StripItem::Esc => self.press_action(KeyAction::Named(Named::Escape), cx),
             StripItem::Tab => self.press_action(KeyAction::Named(Named::Tab), cx),
@@ -117,7 +133,12 @@ impl Keyboard {
                 self.active_ws = Some(n);
             }
             StripItem::Tile => crate::hypr::spawn_cmd("omarchy-hyprland-workspace-layout-toggle", &[]),
-            other => log::info!("lowerdeck: {:?} panel is not implemented yet", other),
+            StripItem::Display => self.run_on_main("display", &self.config.panel_command.clone(), Some("omarchy.monitor")),
+            StripItem::Wifi => self.run_on_main("wifi", &self.config.panel_command.clone(), Some("omarchy.network")),
+            StripItem::Bluetooth => self.run_on_main("bluetooth", &self.config.panel_command.clone(), Some("omarchy.bluetooth")),
+            StripItem::Volume => self.run_on_main("volume", &self.config.panel_command.clone(), Some("omarchy.audio")),
+            StripItem::Battery => self.run_on_main("battery", &self.config.panel_command.clone(), Some("omarchy.power")),
+            StripItem::Link => log::info!("lowerdeck: Link has no Omarchy equivalent (Pocket's proxy panel); stub"),
         }
     }
 
@@ -129,7 +150,10 @@ impl Keyboard {
                 self.emit_pointer(vec![PointerOut::Button { button: Button::Left, pressed }]);
             }
             RoundButton::Close => crate::hypr::dispatch("hl.dsp.window.close()"),
-            RoundButton::Mic => log::info!("lowerdeck: voice input is not implemented yet"),
+            RoundButton::Mic => {
+                let cmd = self.expand(&self.config.mic_command, None);
+                crate::hypr::run_sh("mic", &cmd, None);
+            }
             RoundButton::Keyboard => {}
         }
     }
@@ -137,10 +161,21 @@ impl Keyboard {
     fn tile_action(&mut self, t: Tile) {
         match t {
             Tile::Terminal => {
-                let cmd = self.config.terminal.clone();
-                crate::hypr::spawn_cmd(&cmd, &[]);
+                let c = self.config.terminal.clone();
+                self.run_on_main("terminal", &c, None);
             }
-            Tile::Bot | Tile::Plus => log::info!("lowerdeck: {:?} tile is not implemented yet", t),
+            Tile::Plus => {
+                let c = self.config.apps_command.clone();
+                self.run_on_main("apps", &c, None);
+            }
+            Tile::Bot => {
+                let c = self.config.bot_command.clone();
+                if c.trim().is_empty() {
+                    log::info!("lowerdeck: bot tile: no bot-command configured");
+                } else {
+                    self.run_on_main("bot", &c, None);
+                }
+            }
         }
     }
 }

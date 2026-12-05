@@ -43,6 +43,8 @@ pub struct PadConfig {
     pub tap_drag_ms: u64,
     /// Finger travel (px, mean of the fingers) per wheel step of a three-finger swipe.
     pub swipe_step: f32,
+    pub ghost_ms: u64,
+    pub ghost_distance: f32,
 }
 
 impl Default for PadConfig {
@@ -57,6 +59,8 @@ impl Default for PadConfig {
             tap_drag: true,
             tap_drag_ms: 250,
             swipe_step: 30.0,
+            ghost_ms: 30,
+            ghost_distance: 30.0,
         }
     }
 }
@@ -73,6 +77,8 @@ impl PadConfig {
             tap_drag: c.tap_drag,
             tap_drag_ms: c.tap_drag_ms,
             swipe_step: c.swipe_step,
+            ghost_ms: c.ghost_ms,
+            ghost_distance: c.ghost_distance,
         }
     }
 }
@@ -89,6 +95,8 @@ struct Finger {
     last_x: f32,
     last_y: f32,
     last_t: u64,
+    down_t: u64,
+    confirmed: bool,
 }
 
 pub struct Gesture {
@@ -136,6 +144,67 @@ impl Gesture {
         self.cfg = cfg;
     }
 
+    fn confirmed_count(&self) -> usize {
+        self.fingers.values().filter(|f| f.confirmed).count()
+    }
+
+    fn promote_unconfirmed(&mut self, t_ms: u64) {
+        loop {
+            let confirmed_positions: Vec<(f32, f32)> = self
+                .fingers
+                .values()
+                .filter(|f| f.confirmed)
+                .map(|f| (f.last_x, f.last_y))
+                .collect();
+
+            if confirmed_positions.is_empty() {
+                break;
+            }
+
+            let mut promote_id = None;
+            for (&id, f) in self.fingers.iter() {
+                if f.confirmed {
+                    continue;
+                }
+                if t_ms.saturating_sub(f.down_t) < self.cfg.ghost_ms {
+                    continue;
+                }
+
+                let mut min_d2 = f32::INFINITY;
+                for &(cx, cy) in &confirmed_positions {
+                    let dx = f.last_x - cx;
+                    let dy = f.last_y - cy;
+                    let d2 = dx * dx + dy * dy;
+                    if d2 < min_d2 {
+                        min_d2 = d2;
+                    }
+                }
+
+                let gd = self.cfg.ghost_distance;
+                if min_d2 >= gd * gd {
+                    promote_id = Some(id);
+                    break;
+                }
+            }
+
+            let Some(id) = promote_id else {
+                break;
+            };
+
+            if let Some(f) = self.fingers.get_mut(&id) {
+                f.confirmed = true;
+            }
+
+            let cc = self.confirmed_count();
+            if !self.drag {
+                self.multi = true;
+            }
+            if cc > self.max_fingers {
+                self.max_fingers = cc;
+            }
+        }
+    }
+
     fn reset_gesture(&mut self) {
         self.fingers.clear();
         self.gesture_start = 0;
@@ -171,8 +240,6 @@ impl Gesture {
             self.scroll_travel_y = 0.0;
             self.swipe_acc_x = 0.0;
             self.swipe_acc_y = 0.0;
-        self.swipe_acc_x = 0.0;
-        self.swipe_acc_y = 0.0;
             self.drag = false;
             self.drag_id = None;
             self.drag_button_held = false;
@@ -192,6 +259,8 @@ impl Gesture {
             }
         }
 
+        let confirmed = is_new_gesture || self.drag || self.drag_happened;
+
         self.fingers.insert(
             id,
             Finger {
@@ -200,24 +269,36 @@ impl Gesture {
                 last_x: x,
                 last_y: y,
                 last_t: t_ms,
+                down_t: t_ms,
+                confirmed,
             },
         );
 
-        if self.fingers.len() > self.max_fingers {
-            self.max_fingers = self.fingers.len();
-        }
-
-        if !self.drag && !self.drag_happened && self.fingers.len() >= 2 {
-            self.multi = true;
+        if confirmed {
+            let cc = self.confirmed_count();
+            if cc > self.max_fingers {
+                self.max_fingers = cc;
+            }
         }
 
         out
     }
 
     pub fn motion(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
+        self.promote_unconfirmed(t_ms);
+
         let Some(f) = self.fingers.get(&id).copied() else {
             return Vec::new();
         };
+
+        if !f.confirmed {
+            if let Some(fp) = self.fingers.get_mut(&id) {
+                fp.last_x = x;
+                fp.last_y = y;
+                fp.last_t = t_ms;
+            }
+            return Vec::new();
+        }
 
         let mut out = Vec::new();
 
@@ -261,7 +342,7 @@ impl Gesture {
         if self.multi {
             let dx = x - f.last_x;
             let dy = y - f.last_y;
-            let n = self.fingers.len() as f32;
+            let n = self.confirmed_count() as f32;
             let mean_x = dx / n;
             let mean_y = dy / n;
 
@@ -289,14 +370,20 @@ impl Gesture {
                     if n != 0.0 {
                         self.swipe_acc_y -= n * step;
                         self.swipe_acc_x = 0.0;
-                        out.push(PointerOut::ScrollDiscrete { dx: 0, dy: (n * sign) as i32 });
+                        out.push(PointerOut::ScrollDiscrete {
+                            dx: 0,
+                            dy: (n * sign) as i32,
+                        });
                     }
                 } else {
                     let n = (self.swipe_acc_x / step).trunc();
                     if n != 0.0 {
                         self.swipe_acc_x -= n * step;
                         self.swipe_acc_y = 0.0;
-                        out.push(PointerOut::ScrollDiscrete { dx: (n * sign) as i32, dy: 0 });
+                        out.push(PointerOut::ScrollDiscrete {
+                            dx: (n * sign) as i32,
+                            dy: 0,
+                        });
                     }
                 }
             } else if self.scrolling {
@@ -354,9 +441,21 @@ impl Gesture {
     }
 
     pub fn up(&mut self, id: i64, t_ms: u64) -> Vec<PointerOut> {
-        if self.fingers.remove(&id).is_none() {
+        self.promote_unconfirmed(t_ms);
+
+        let Some(was_confirmed) = self.fingers.get(&id).map(|f| f.confirmed) else {
+            return Vec::new();
+        };
+
+        if !was_confirmed {
+            self.fingers.remove(&id);
+            if self.fingers.is_empty() {
+                self.reset_gesture();
+            }
             return Vec::new();
         }
+
+        self.fingers.remove(&id);
 
         let mut out = Vec::new();
 
@@ -654,7 +753,7 @@ mod tests {
     fn two_finger_tap_is_right_click() {
         let mut g = Gesture::new(PadConfig::default());
         assert!(g.down(1, 10.0, 10.0, 0).is_empty());
-        assert!(g.down(2, 20.0, 20.0, 10).is_empty());
+        assert!(g.down(2, 50.0, 10.0, 10).is_empty());
         assert!(g.up(1, 60).is_empty());
         let out = g.up(2, 100);
         assert_eq!(
@@ -676,8 +775,8 @@ mod tests {
     fn three_finger_tap_is_middle_click() {
         let mut g = Gesture::new(PadConfig::default());
         assert!(g.down(1, 10.0, 10.0, 0).is_empty());
-        assert!(g.down(2, 20.0, 20.0, 10).is_empty());
-        assert!(g.down(3, 30.0, 30.0, 20).is_empty());
+        assert!(g.down(2, 50.0, 10.0, 10).is_empty());
+        assert!(g.down(3, 90.0, 10.0, 20).is_empty());
         assert!(g.up(1, 80).is_empty());
         assert!(g.up(2, 90).is_empty());
         let out = g.up(3, 100);
@@ -704,7 +803,7 @@ mod tests {
 
         let mut events = Vec::new();
         for i in 0..3 {
-            let t = 20 + i * 10;
+            let t = 40 + i * 10;
             events.extend(g.motion(1, 100.0, 90.0 - (i as f32) * 10.0, t));
             events.extend(g.motion(2, 200.0, 190.0 - (i as f32) * 10.0, t + 1));
         }
@@ -734,7 +833,7 @@ mod tests {
 
         let mut events = Vec::new();
         for i in 0..3 {
-            let t = 20 + i * 10;
+            let t = 40 + i * 10;
             events.extend(g.motion(1, 100.0, 90.0 - (i as f32) * 10.0, t));
             events.extend(g.motion(2, 200.0, 190.0 - (i as f32) * 10.0, t + 1));
         }
@@ -976,8 +1075,9 @@ mod tests {
         let mut out = Vec::new();
         for i in 1..=10 {
             let y = 300.0 - 10.0 * i as f32;
+            let t = 32 + i * 16;
             for id in 1..=3 {
-                out.extend(g.motion(id, 50.0 * id as f32 + 50.0, y, i * 16));
+                out.extend(g.motion(id, 50.0 * id as f32 + 50.0, y, t));
             }
         }
         out.extend(g.up(1, 200));
@@ -1009,8 +1109,9 @@ mod tests {
         let mut dxs = 0;
         for i in 1..=8 {
             let dx = -12.0 * i as f32;
+            let t = 32 + i * 16;
             for id in 1..=3 {
-                for o in g.motion(id, 50.0 * id as f32 + 50.0 + dx, 300.0, i * 16) {
+                for o in g.motion(id, 50.0 * id as f32 + 50.0 + dx, 300.0, t) {
                     if let PointerOut::ScrollDiscrete { dx, dy } = o {
                         assert_eq!(dy, 0);
                         dxs += dx;
@@ -1028,6 +1129,94 @@ mod tests {
         g.up(1, 60);
         g.up(2, 60);
         let out = g.up(3, 60);
-        assert!(out.contains(&PointerOut::Button { button: Button::Middle, pressed: true }));
+        assert!(out.contains(&PointerOut::Button {
+            button: Button::Middle,
+            pressed: true
+        }));
+    }
+
+    #[test]
+    fn ghost_contact_close_to_first_finger_is_ignored() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.down(2, 20.0, 10.0, 5).is_empty());
+
+        let out = g.motion(1, 30.0, 10.0, 20);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], PointerOut::Motion { .. }));
+
+        assert!(g.up(2, 105).is_empty());
+        assert!(g.up(1, 120).is_empty());
+    }
+
+    #[test]
+    fn brief_ghost_below_ghost_ms_is_ignored() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.down(2, 110.0, 10.0, 10).is_empty());
+        assert!(g.up(2, 20).is_empty());
+
+        let out = g.up(1, 50);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn real_two_finger_tap_still_right_clicks() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.down(2, 110.0, 10.0, 10).is_empty());
+        assert!(g.up(1, 90).is_empty());
+
+        let out = g.up(2, 100);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn late_confirmation_switches_to_scroll() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+
+        let out = g.motion(1, 120.0, 100.0, 10);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], PointerOut::Motion { .. }));
+
+        assert!(g.down(2, 220.0, 100.0, 20).is_empty());
+
+        let mut after = Vec::new();
+        after.extend(g.motion(1, 120.0, 90.0, 70));
+        after.extend(g.motion(2, 220.0, 90.0, 71));
+        after.extend(g.motion(1, 120.0, 80.0, 80));
+        after.extend(g.motion(2, 220.0, 80.0, 81));
+
+        assert!(!after
+            .iter()
+            .any(|e| matches!(e, PointerOut::Motion { .. })));
+        assert!(after
+            .iter()
+            .any(|e| matches!(e, PointerOut::Scroll { .. })));
     }
 }

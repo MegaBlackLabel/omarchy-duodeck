@@ -4,6 +4,7 @@ use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
 use lowerdeck_core::deck::{DeckView, RoundButton, StripItem, Tile};
+use lowerdeck_core::status::Tone;
 
 use crate::keyboard::Keyboard;
 use crate::render::{candidate_strip, key_element};
@@ -28,7 +29,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
         for (item, rect) in &deck.strip_items {
             let bg: u32;
             let border: Option<u32>;
-            let fg: u32;
+            let mut fg: u32;
             let size: f32;
             match item {
                 StripItem::Workspace(n) => {
@@ -87,7 +88,38 @@ pub fn render_deck(k: &Keyboard) -> Div {
             if let Some(b) = border {
                 cell = cell.border_1().border_color(rgba(b));
             }
-            cell = cell.child(item.label());
+            match k.status.icon(*item) {
+                Some(icon) => {
+                    fg = match icon.tone {
+                        Tone::Normal => k.theme.text.to_u32_rgba(),
+                        Tone::Dim => k.theme.text_dim.to_u32_rgba(),
+                        Tone::Accent => k.theme.accent.to_u32_rgba(),
+                        Tone::Warn => 0xe06c75ff,
+                    };
+                    let mut col = div()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .justify_center()
+                        .text_color(rgba(fg))
+                        .child(div().text_size(px(size)).line_height(px(size * 1.15)).child(icon.glyph));
+                    if let Some(sub) = icon.sub {
+                        let sub_px = k.small_font_px() * 0.8;
+                        col = col.child(div().text_size(px(sub_px)).line_height(px(sub_px * 1.1)).child(sub));
+                    }
+                    cell = cell.child(col);
+                }
+                None if matches!(item, StripItem::Menu) => {
+                    // The official Omarchy mark: glyph U+E900 of the `omarchy`
+                    // icon font that Omarchy installs (the bar's menu button).
+                    cell = cell
+                        .font_family(SharedString::from("omarchy"))
+                        .text_size(px(size * 1.15))
+                        .child("\u{e900}");
+                }
+                None => cell = cell.child(item.label()),
+            }
+            let _ = &mut fg;
             root = root.child(cell);
         }
     }

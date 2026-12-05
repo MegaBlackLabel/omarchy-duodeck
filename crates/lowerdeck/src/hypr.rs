@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::os::unix::net::UnixStream;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
@@ -174,6 +174,50 @@ pub fn focus_workspace(monitor: &str, id: u32) {
         "dispatch hl.dsp.focus({{ monitor = \"{monitor}\" }}) ; dispatch hl.dsp.focus({{ workspace = \"{id}\" }})"
     );
     spawn_cmd("hyprctl", &["--batch", &batch]);
+}
+
+/// Runs a shell command line (`sh -c`) without waiting, optionally focusing
+/// `focus_monitor` first so windows and panels open there rather than on the
+/// deck's own screen. stdout is discarded; stderr and a non-zero exit status
+/// are logged under `tag`.
+pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
+    let mut cmd = Command::new("sh");
+    match focus_monitor {
+        Some(m) => {
+            cmd.arg("-c")
+                .arg(
+                    "hyprctl dispatch \"hl.dsp.focus({ monitor = \\\"$0\\\" })\" >/dev/null 2>&1; exec sh -c \"$1\"",
+                )
+                .arg(m)
+                .arg(script);
+        }
+        None => {
+            cmd.arg("-c").arg(script);
+        }
+    }
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
+    match cmd.spawn() {
+        Ok(mut child) => {
+            log::info!("lowerdeck: {tag}: {script}");
+            let tag = tag.to_string();
+            let _ = thread::Builder::new()
+                .name("lowerdeck-run".into())
+                .spawn(move || {
+                    let mut err = String::new();
+                    if let Some(mut e) = child.stderr.take() {
+                        let _ = e.read_to_string(&mut err);
+                    }
+                    let status = child.wait();
+                    let err = err.trim();
+                    match status {
+                        Ok(st) if st.success() => {}
+                        Ok(st) => log::warn!("lowerdeck: {tag}: exit {st}: {err}"),
+                        Err(e) => log::warn!("lowerdeck: {tag}: wait failed: {e}"),
+                    }
+                });
+        }
+        Err(e) => log::warn!("lowerdeck: {tag}: spawn failed: {e}"),
+    }
 }
 
 /// Runs `<cmd> <args...>` without waiting. Logs a warning on spawn error.

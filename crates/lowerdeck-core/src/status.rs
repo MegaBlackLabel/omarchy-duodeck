@@ -1,0 +1,546 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+//! Pure parsing + icon mapping for a handheld's status icons.
+//!
+//! No I/O, no process spawning: callers gather the raw text and hand it in.
+
+use crate::deck::StripItem;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Battery {
+    pub percent: u8,
+    pub charging: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Wifi {
+    Unknown,
+    Off,
+    Disconnected,
+    /// Connected holds the SSID.
+    Connected(String),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Bluetooth {
+    pub powered: bool,
+    pub connected: u32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Volume {
+    pub percent: u32,
+    pub muted: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
+pub struct Status {
+    pub battery: Option<Battery>,
+    pub wifi: Option<Wifi>,
+    pub bluetooth: Option<Bluetooth>,
+    pub volume: Option<Volume>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tone {
+    Normal,
+    Dim,
+    Accent,
+    Warn,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct IconView {
+    pub glyph: String,
+    pub sub: Option<String>,
+    pub tone: Tone,
+}
+
+/// capacity: contents of /sys/class/power_supply/<bat>/capacity (e.g. "21\n");
+/// status: contents of .../status ("Charging", "Discharging", "Full",
+/// "Not charging", "Unknown").
+///
+/// Returns None when capacity does not parse as an integer. Percent is clamped
+/// to 100. charging = status.trim() equals "Charging" (case-insensitive).
+pub fn parse_battery(capacity: &str, status: &str) -> Option<Battery> {
+    let raw: i64 = capacity.trim().parse().ok()?;
+    let percent = raw.clamp(0, 100) as u8;
+    let charging = status.trim().eq_ignore_ascii_case("Charging");
+    Some(Battery { percent, charging })
+}
+
+/// Splits a `nmcli -t` line into (type, state, rest), honouring `\:` and `\\`
+/// escapes. Returns None when the line has fewer than two unescaped colons.
+fn split_nmcli_line(line: &str) -> Option<(String, String, String)> {
+    let mut cols = [0usize; 2];
+    let mut found = 0usize;
+    let mut escaped = false;
+
+    for (i, c) in line.char_indices() {
+        if escaped {
+            escaped = false;
+            continue;
+        }
+        match c {
+            '\\' => escaped = true,
+            ':' => {
+                if found < 2 {
+                    cols[found] = i;
+                    found += 1;
+                }
+                if found == 2 {
+                    break;
+                }
+            }
+            _ => {}
+        }
+    }
+
+    if found < 2 {
+        return None;
+    }
+
+    let ty = line[..cols[0]].to_string();
+    let state = line[cols[0] + 1..cols[1]].to_string();
+    let rest = line[cols[1] + 1..].to_string();
+    Some((ty, state, rest))
+}
+
+/// Unescapes the two sequences nmcli emits: `\:` -> `:` and `\\` -> `\`.
+fn unescape_nmcli(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        if c == '\\' {
+            if let Some(next) = chars.next() {
+                out.push(next);
+            }
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// radio: output of `nmcli radio wifi` ("enabled"/"disabled");
+/// dev: output of `nmcli -t -f TYPE,STATE,CONNECTION dev`, lines like
+/// "wifi:connected:MBL-WIFI", "wifi:disconnected:", "wifi-p2p:disconnected:",
+/// "loopback:connected (externally):lo", "ethernet:unmanaged:".
+///
+/// radio.trim() == "disabled" -> Wifi::Off. Otherwise the first line whose
+/// first field is exactly "wifi" decides: state "connected" ->
+/// Connected(ssid) (empty ssid -> Disconnected), anything else ->
+/// Disconnected. No wifi line -> Wifi::Unknown.
+pub fn parse_wifi(radio: &str, dev: &str) -> Wifi {
+    if radio.trim() == "disabled" {
+        return Wifi::Off;
+    }
+
+    for line in dev.lines() {
+        let (ty, state, rest) = match split_nmcli_line(line) {
+            Some(v) => v,
+            None => continue,
+        };
+        if ty != "wifi" {
+            continue;
+        }
+        if state.trim() == "connected" {
+            let ssid = unescape_nmcli(rest.trim_end());
+            if ssid.is_empty() {
+                return Wifi::Disconnected;
+            }
+            return Wifi::Connected(ssid);
+        }
+        return Wifi::Disconnected;
+    }
+
+    Wifi::Unknown
+}
+
+/// show: output of `bluetoothctl show` (contains a line like "\tPowered: yes");
+/// devices: output of `bluetoothctl devices Connected` (one line per connected
+/// device, each starting with "Device ").
+///
+/// powered = a trimmed line starting with "Powered:" whose value is "yes".
+/// connected = number of lines starting with "Device ".
+/// Returns None if show has no "Powered:" line (no controller).
+pub fn parse_bluetooth(show: &str, devices: &str) -> Option<Bluetooth> {
+    let mut saw_powered = false;
+    let mut powered = false;
+
+    for line in show.lines() {
+        let trimmed = line.trim();
+        if let Some(value) = trimmed.strip_prefix("Powered:") {
+            saw_powered = true;
+            powered = value.trim() == "yes";
+        }
+    }
+
+    if !saw_powered {
+        return None;
+    }
+
+    let connected = devices
+        .lines()
+        .filter(|l| l.starts_with("Device "))
+        .count() as u32;
+
+    Some(Bluetooth { powered, connected })
+}
+
+/// text: output of `wpctl get-volume @DEFAULT_AUDIO_SINK@`, e.g. "Volume: 0.50"
+/// or "Volume: 0.35 [MUTED]". percent = round(value * 100) as u32 (values above
+/// 1.0 allowed, e.g. 1.20 -> 120). None if no "Volume:" number is found; other
+/// lines (e.g. warnings) before it are ignored.
+pub fn parse_volume(text: &str) -> Option<Volume> {
+    for line in text.lines() {
+        let trimmed = line.trim_start();
+        let rest = match trimmed.strip_prefix("Volume:") {
+            Some(r) => r,
+            None => continue,
+        };
+
+        let muted = rest.contains("[MUTED]");
+
+        let number: String = rest
+            .chars()
+            .skip_while(|c| !(c.is_ascii_digit() || *c == '.' || *c == '-'))
+            .take_while(|c| c.is_ascii_digit() || *c == '.')
+            .collect();
+
+        let value: f64 = number.parse().ok()?;
+        if !value.is_finite() || value < 0.0 {
+            return None;
+        }
+        let percent = (value * 100.0).round() as u32;
+        return Some(Volume { percent, muted });
+    }
+
+    None
+}
+
+const BATTERY_DISCHARGING: [&str; 11] = [
+    "\u{f008e}",
+    "\u{f007a}",
+    "\u{f007b}",
+    "\u{f007c}",
+    "\u{f007d}",
+    "\u{f007e}",
+    "\u{f007f}",
+    "\u{f0080}",
+    "\u{f0081}",
+    "\u{f0082}",
+    "\u{f0079}",
+];
+
+const BATTERY_CHARGING: [&str; 11] = [
+    "\u{f089f}",
+    "\u{f089c}",
+    "\u{f0086}",
+    "\u{f0087}",
+    "\u{f0088}",
+    "\u{f089d}",
+    "\u{f0089}",
+    "\u{f089e}",
+    "\u{f008a}",
+    "\u{f008b}",
+    "\u{f0085}",
+];
+
+impl Status {
+    /// Icon for a pad-view strip item, or None for items that show no live
+    /// status (everything but Battery, Wifi, Bluetooth, Volume, Display, Link).
+    pub fn icon(&self, item: StripItem) -> Option<IconView> {
+        fn view(glyph: &str, sub: Option<String>, tone: Tone) -> Option<IconView> {
+            Some(IconView {
+                glyph: glyph.to_string(),
+                sub,
+                tone,
+            })
+        }
+
+        match item {
+            StripItem::Display => view("\u{f0379}", None, Tone::Normal),
+            StripItem::Link => view("\u{f0337}", None, Tone::Dim),
+
+            StripItem::Battery => match self.battery {
+                None => view("\u{f0091}", None, Tone::Dim),
+                Some(b) => {
+                    let idx = (b.percent as usize / 10).min(10);
+                    let glyph = if b.charging {
+                        BATTERY_CHARGING[idx]
+                    } else {
+                        BATTERY_DISCHARGING[idx]
+                    };
+                    let tone = if b.charging {
+                        Tone::Accent
+                    } else if b.percent <= 15 {
+                        Tone::Warn
+                    } else {
+                        Tone::Normal
+                    };
+                    view(glyph, Some(format!("{}%", b.percent)), tone)
+                }
+            },
+
+            StripItem::Wifi => match &self.wifi {
+                Some(Wifi::Connected(_)) => view("\u{f05a9}", None, Tone::Normal),
+                Some(Wifi::Disconnected) => view("\u{f092f}", None, Tone::Dim),
+                Some(Wifi::Off) => view("\u{f05aa}", None, Tone::Dim),
+                Some(Wifi::Unknown) | None => view("\u{f092b}", None, Tone::Dim),
+            },
+
+            StripItem::Bluetooth => match self.bluetooth {
+                None => view("\u{f00b2}", None, Tone::Dim),
+                Some(bt) => {
+                    if !bt.powered {
+                        view("\u{f00b2}", None, Tone::Dim)
+                    } else if bt.connected == 0 {
+                        view("\u{f00af}", None, Tone::Normal)
+                    } else {
+                        view("\u{f00b1}", Some(bt.connected.to_string()), Tone::Accent)
+                    }
+                }
+            },
+
+            StripItem::Volume => match self.volume {
+                None => view("\u{f0581}", None, Tone::Dim),
+                Some(v) if v.muted => view("\u{f0581}", Some("mute".to_string()), Tone::Dim),
+                Some(v) if v.percent == 0 => {
+                    view("\u{f0581}", Some("0%".to_string()), Tone::Dim)
+                }
+                Some(v) if v.percent < 34 => {
+                    view("\u{f057f}", Some(format!("{}%", v.percent)), Tone::Normal)
+                }
+                Some(v) if v.percent < 67 => {
+                    view("\u{f0580}", Some(format!("{}%", v.percent)), Tone::Normal)
+                }
+                Some(v) => view("\u{f057e}", Some(format!("{}%", v.percent)), Tone::Normal),
+            },
+
+            _ => None,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn battery_parsing() {
+        let b = parse_battery("21\n", "Charging\n").unwrap();
+        assert_eq!(
+            b,
+            Battery {
+                percent: 21,
+                charging: true
+            }
+        );
+
+        let b = parse_battery("100", "Full").unwrap();
+        assert_eq!(
+            b,
+            Battery {
+                percent: 100,
+                charging: false
+            }
+        );
+
+        assert!(parse_battery("abc", "x").is_none());
+
+        let b = parse_battery("150", "Discharging").unwrap();
+        assert_eq!(
+            b,
+            Battery {
+                percent: 100,
+                charging: false
+            }
+        );
+    }
+
+    #[test]
+    fn wifi_parsing() {
+        assert_eq!(
+            parse_wifi(
+                "enabled\n",
+                "wifi:connected:MBL-WIFI\nloopback:connected (externally):lo\n"
+            ),
+            Wifi::Connected("MBL-WIFI".to_string())
+        );
+
+        assert_eq!(
+            parse_wifi("enabled\n", r"wifi:connected:My\:Net"),
+            Wifi::Connected("My:Net".to_string())
+        );
+
+        assert_eq!(
+            parse_wifi("enabled\n", "wifi-p2p:disconnected:\n"),
+            Wifi::Unknown
+        );
+
+        assert_eq!(
+            parse_wifi("enabled\n", "wifi:disconnected:\n"),
+            Wifi::Disconnected
+        );
+
+        assert_eq!(parse_wifi("disabled\n", "wifi:connected:Net\n"), Wifi::Off);
+
+        // Empty SSID on a connected line counts as disconnected.
+        assert_eq!(
+            parse_wifi("enabled\n", "wifi:connected:\n"),
+            Wifi::Disconnected
+        );
+    }
+
+    #[test]
+    fn bluetooth_parsing() {
+        let show = "Controller 00:03:7F:73:19:51 (public)\n\tPowered: yes\n";
+        let devices = "Device AA:BB:CC:DD:EE:FF Headset\n";
+        let bt = parse_bluetooth(show, devices).unwrap();
+        assert_eq!(
+            bt,
+            Bluetooth {
+                powered: true,
+                connected: 1
+            }
+        );
+
+        let show = "Controller 00:03:7F:73:19:51 (public)\n\tPowered: no\n";
+        let bt = parse_bluetooth(show, "").unwrap();
+        assert_eq!(
+            bt,
+            Bluetooth {
+                powered: false,
+                connected: 0
+            }
+        );
+
+        assert!(parse_bluetooth("", "").is_none());
+    }
+
+    #[test]
+    fn volume_parsing() {
+        let v = parse_volume("Volume: 0.50\n").unwrap();
+        assert_eq!(
+            v,
+            Volume {
+                percent: 50,
+                muted: false
+            }
+        );
+
+        let v = parse_volume("W 19:52 warn\nVolume: 0.35 [MUTED]\n").unwrap();
+        assert_eq!(
+            v,
+            Volume {
+                percent: 35,
+                muted: true
+            }
+        );
+
+        let v = parse_volume("Volume: 1.20").unwrap();
+        assert_eq!(
+            v,
+            Volume {
+                percent: 120,
+                muted: false
+            }
+        );
+
+        assert!(parse_volume("garbage").is_none());
+    }
+
+    #[test]
+    fn battery_icons() {
+        let status = Status {
+            battery: Some(Battery {
+                percent: 21,
+                charging: true,
+            }),
+            ..Default::default()
+        };
+        let icon = status.icon(StripItem::Battery).unwrap();
+        assert_eq!(icon.glyph, "\u{f0086}");
+        assert_eq!(icon.sub, Some("21%".to_string()));
+        assert_eq!(icon.tone, Tone::Accent);
+
+        let status = Status {
+            battery: Some(Battery {
+                percent: 12,
+                charging: false,
+            }),
+            ..Default::default()
+        };
+        let icon = status.icon(StripItem::Battery).unwrap();
+        assert_eq!(icon.glyph, "\u{f007a}");
+        assert_eq!(icon.sub, Some("12%".to_string()));
+        assert_eq!(icon.tone, Tone::Warn);
+
+        let status = Status {
+            battery: Some(Battery {
+                percent: 100,
+                charging: false,
+            }),
+            ..Default::default()
+        };
+        let icon = status.icon(StripItem::Battery).unwrap();
+        assert_eq!(icon.glyph, "\u{f0079}");
+        assert_eq!(icon.sub, Some("100%".to_string()));
+        assert_eq!(icon.tone, Tone::Normal);
+
+        // Unknown battery.
+        let icon = Status::default().icon(StripItem::Battery).unwrap();
+        assert_eq!(icon.glyph, "\u{f0091}");
+        assert_eq!(icon.sub, None);
+        assert_eq!(icon.tone, Tone::Dim);
+    }
+
+    #[test]
+    fn volume_icon() {
+        let status = Status {
+            volume: Some(Volume {
+                percent: 50,
+                muted: false,
+            }),
+            ..Default::default()
+        };
+        let icon = status.icon(StripItem::Volume).unwrap();
+        assert_eq!(icon.glyph, "\u{f0580}");
+        assert_eq!(icon.sub, Some("50%".to_string()));
+        assert_eq!(icon.tone, Tone::Normal);
+    }
+
+    #[test]
+    fn bluetooth_icon() {
+        let status = Status {
+            bluetooth: Some(Bluetooth {
+                powered: true,
+                connected: 2,
+            }),
+            ..Default::default()
+        };
+        let icon = status.icon(StripItem::Bluetooth).unwrap();
+        assert_eq!(icon.glyph, "\u{f00b1}");
+        assert_eq!(icon.sub, Some("2".to_string()));
+        assert_eq!(icon.tone, Tone::Accent);
+    }
+
+    #[test]
+    fn non_status_items() {
+        let status = Status::default();
+        assert_eq!(status.icon(StripItem::Esc), None);
+        assert_eq!(status.icon(StripItem::Menu), None);
+        assert_eq!(status.icon(StripItem::Workspace(3)), None);
+
+        let display = status.icon(StripItem::Display).unwrap();
+        assert_eq!(display.glyph, "\u{f0379}");
+        assert_eq!(display.sub, None);
+        assert_eq!(display.tone, Tone::Normal);
+
+        let link = status.icon(StripItem::Link).unwrap();
+        assert_eq!(link.glyph, "\u{f0337}");
+        assert_eq!(link.sub, None);
+        assert_eq!(link.tone, Tone::Dim);
+    }
+}

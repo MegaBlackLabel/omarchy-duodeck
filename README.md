@@ -52,6 +52,10 @@ cargo build --release -p lowerdeck    # GPUI app (needs wayland/xkbcommon/fontco
 #   cargo build --release -p lowerdeck --target aarch64-unknown-linux-gnu
 ```
 
+## Credits
+
+The Omarchy logo on the shortcut row is the official glyph from Omarchy's own icon font (MIT, © David Heinemeier Hansson, DHH / 37signals); see [NOTICE](NOTICE).
+
 ## License
 
 GPL-3.0-or-later. See [LICENSE](LICENSE).

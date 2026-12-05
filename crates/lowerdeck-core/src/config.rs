@@ -36,6 +36,18 @@ pub struct Config {
     pub main_output: String,
     pub terminal: String,
     pub menu_command: String,
+    /// Prefix that reaches the running Omarchy shell (Quickshell) over IPC;
+    /// `{shell}` in the commands below expands to it. `omarchy-shell` itself
+    /// needs `socat`, which Omarchy on the Duo doesn't ship, so call `qs ipc`.
+    pub omarchy_shell: String,
+    pub apps_command: String,
+    pub bot_command: String,
+    pub mic_command: String,
+    /// Opens a status panel; `{panel}` is e.g. `omarchy.network`.
+    pub panel_command: String,
+    pub status_interval_s: u64,
+    pub ghost_ms: u64,
+    pub ghost_distance: f32,
 }
 
 impl Default for Config {
@@ -66,8 +78,17 @@ impl Default for Config {
             keep_cursor_visible: true,
             full_font_scale: 1.4,
             main_output: "DSI-1".to_string(),
-            terminal: "xdg-terminal-exec".to_string(),
-            menu_command: "omarchy-menu".to_string(),
+            terminal: "omarchy-launch-terminal".to_string(),
+            menu_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"root\"}'".to_string(),
+            omarchy_shell: "qs ipc -n -p \"${OMARCHY_PATH:-/usr/share/omarchy}/shell\" call --"
+                .to_string(),
+            apps_command: "{shell} omarchy.dock apps".to_string(),
+            bot_command: "omarchy-agent --pick".to_string(),
+            mic_command: "omarchy-dictation toggle".to_string(),
+            panel_command: "{shell} shell toggle {panel} '{}'".to_string(),
+            status_interval_s: 5,
+            ghost_ms: 30,
+            ghost_distance: 30.0,
         }
     }
 }
