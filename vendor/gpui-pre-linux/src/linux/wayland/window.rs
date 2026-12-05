@@ -41,7 +41,7 @@ use gpui::{
     PromptLevel, RequestFrameOptions, ResizeEdge, Scene, Size, Tiling, WindowAppearance,
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowControls, WindowDecorations,
     WindowKind, WindowParams, WindowVisibility,
-    layer_shell::{Anchor, LayerShellNotSupportedError},
+    layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellNotSupportedError},
     popup::PopupOptions,
     px, size,
 };
@@ -143,6 +143,8 @@ pub struct WaylandWindowState {
     client_inset: Option<Pixels>,
     client_corner_radii: Corners<Pixels>,
     accesskit_adapter: Option<accesskit_unix::Adapter>,
+    /// Set around a layer-shell restack so a Closed from the old role is ignored.
+    ignore_next_layer_closed: bool,
 }
 
 pub enum WaylandSurfaceState {
@@ -218,6 +220,15 @@ impl WaylandSurfaceState {
             return Ok(WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
                 layer_surface,
                 anchor: options.anchor,
+                namespace: options.namespace.clone(),
+                layer: options.layer,
+                keyboard_interactivity: options.keyboard_interactivity,
+                exclusive_zone: options.exclusive_zone,
+                exclusive_edge: options.exclusive_edge,
+                margin: options.margin,
+                width: width as u32,
+                height: height as u32,
+                output: target_output.clone(),
             }));
         }
 
@@ -328,6 +339,15 @@ pub struct WaylandXdgSurfaceState {
 pub struct WaylandLayerSurfaceState {
     layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
     anchor: Anchor,
+    namespace: String,
+    layer: Layer,
+    keyboard_interactivity: KeyboardInteractivity,
+    exclusive_zone: Option<Pixels>,
+    exclusive_edge: Option<Anchor>,
+    margin: Option<(Pixels, Pixels, Pixels, Pixels)>,
+    width: u32,
+    height: u32,
+    output: Option<wl_output::WlOutput>,
 }
 
 pub struct WaylandPopupSurfaceState {
@@ -658,6 +678,7 @@ impl WaylandWindowState {
             client_inset: None,
             client_corner_radii: Corners::default(),
             accesskit_adapter: None,
+            ignore_next_layer_closed: false,
         })
     }
 
@@ -882,6 +903,7 @@ impl WaylandWindow {
             .as_ref()
             .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
 
+        let is_layer_shell = matches!(params.kind, WindowKind::LayerShell(_));
         let frame_ping = globals.frame_ping.clone();
         let this = Self(WaylandWindowStatePtr {
             state: Rc::new(RefCell::new(WaylandWindowState::new(
@@ -902,6 +924,13 @@ impl WaylandWindow {
             frame_ping,
         });
 
+        // omarchy-lowerdeck: allow remapping the layer surface so it can
+        // be restacked above a later overlay (e.g. a dismiss twin).
+        if is_layer_shell {
+            let ptr = this.0.clone();
+            crate::layer_restack::set_hook(move || ptr.restack_layer_surface());
+        }
+
         // Kick things off
         surface.commit();
 
@@ -912,6 +941,91 @@ impl WaylandWindow {
 impl WaylandWindowStatePtr {
     pub fn handle(&self) -> AnyWindowHandle {
         self.state.borrow().handle
+    }
+
+    /// Destroy and recreate the layer-shell role on the same wl_surface so
+    /// the compositor maps it last (top) among overlay peers on this output.
+    pub fn restack_layer_surface(&self) {
+        let mut state = self.state.borrow_mut();
+        let WaylandSurfaceState::LayerShell(ls) = &state.surface_state else {
+            return;
+        };
+        let Some(layer_shell) = state.globals.layer_shell.clone() else {
+            return;
+        };
+        let qh = state.globals.qh.clone();
+        let surface = state.surface.clone();
+        let namespace = ls.namespace.clone();
+        let layer = ls.layer;
+        let anchor = ls.anchor;
+        let keyboard_interactivity = ls.keyboard_interactivity;
+        let exclusive_zone = ls.exclusive_zone;
+        let exclusive_edge = ls.exclusive_edge;
+        let margin = ls.margin;
+        let width = ls.width;
+        let height = ls.height;
+        let output = ls.output.clone();
+        let old_layer_surface = ls.layer_surface.clone();
+
+        // Detach any buffer before dropping the role. A later commit of the
+        // new role with a buffer still attached, before the first configure,
+        // is a protocol error (Hyprland: "layerSurface was not configured,
+        // but a buffer was attached") and kills the client.
+        state.ignore_next_layer_closed = true;
+        state.surface.attach(None, 0, 0);
+        old_layer_surface.destroy();
+
+        let layer_surface = layer_shell.get_layer_surface(
+            &surface,
+            output.as_ref(),
+            super::layer_shell::wayland_layer(layer),
+            namespace.clone(),
+            &qh,
+            surface.id(),
+        );
+        layer_surface.set_size(width, height);
+        layer_surface.set_anchor(super::layer_shell::wayland_anchor(anchor));
+        layer_surface.set_keyboard_interactivity(
+            super::layer_shell::wayland_keyboard_interactivity(keyboard_interactivity),
+        );
+        if let Some(margin) = margin {
+            layer_surface.set_margin(
+                f32::from(margin.0) as i32,
+                f32::from(margin.1) as i32,
+                f32::from(margin.2) as i32,
+                f32::from(margin.3) as i32,
+            );
+        }
+        if let Some(exclusive_zone) = exclusive_zone {
+            layer_surface.set_exclusive_zone(f32::from(exclusive_zone) as i32);
+        }
+        if let Some(exclusive_edge) = exclusive_edge {
+            WaylandSurfaceState::apply_exclusive_edge(&layer_surface, anchor, exclusive_edge);
+        }
+
+        state.surface_state = WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
+            layer_surface,
+            anchor,
+            namespace,
+            layer,
+            keyboard_interactivity,
+            exclusive_zone,
+            exclusive_edge,
+            margin,
+            width,
+            height,
+            output,
+        });
+        state.surface.commit();
+        state.ignore_next_layer_closed = false;
+    }
+
+    pub(crate) fn current_layer_surface_id(&self) -> Option<ObjectId> {
+        self.state
+            .borrow()
+            .surface_state
+            .layer_surface()
+            .map(|s| s.id())
     }
 
     pub fn surface(&self) -> wl_surface::WlSurface {
@@ -1395,6 +1509,9 @@ impl WaylandWindowStatePtr {
                 false
             }
             zwlr_layer_surface_v1::Event::Closed => {
+                if self.state.borrow().ignore_next_layer_closed {
+                    return false;
+                }
                 // unlike xdg, we don't have a choice here: the surface is closing.
                 true
             }

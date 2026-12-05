@@ -47,3 +47,27 @@ pub mod raw_touch {
         });
     }
 }
+
+/// omarchy-lowerdeck patch: remake a layer-shell role so the surface
+/// is mapped last (top) among overlay peers on its output.
+pub mod layer_restack {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Box<dyn Fn()>>> = RefCell::new(None);
+    }
+
+    /// Install the hook (replaces any previous one). Call on the main thread.
+    pub fn set_hook(f: impl Fn() + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    /// Remake the registered layer surface. Must run on the Wayland/main thread.
+    pub fn request() {
+        HOOK.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f();
+            }
+        });
+    }
+}

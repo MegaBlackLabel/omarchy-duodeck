@@ -1877,7 +1877,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for WaylandClientStatePtr {
 impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for WaylandClientStatePtr {
     fn event(
         this: &mut Self,
-        _: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
+        layer_surface: &zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
         event: <zwlr_layer_surface_v1::ZwlrLayerSurfaceV1 as Proxy>::Event,
         surface_id: &ObjectId,
         _: &Connection,
@@ -1890,6 +1890,13 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for WaylandCl
         };
 
         drop(state);
+        // After a restack the old layer surface may still deliver Closed.
+        // That must not tear down the window; only the current role counts.
+        if let zwlr_layer_surface_v1::Event::Closed = &event {
+            if window.current_layer_surface_id().as_ref() != Some(&layer_surface.id()) {
+                return;
+            }
+        }
         let should_close = window.handle_layersurface_event(event);
 
         if should_close {

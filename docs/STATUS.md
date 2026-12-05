@@ -97,6 +97,14 @@ Not done; no packages installed.
 - lowerdeck-core unit tests: 87 passing, including the new hold / immediate-move / tick-before-hold cases.
 - Deployed 2026-12-06 00:40 JST Asia/Tokyo (sha256 `4845d77f782cdce546052c274d266522ff78a769c0619f96096b3f09e7651665`; previous binary kept as `~/.local/bin/lowerdeck.bak-pre-tapdrag`). Injected ft5x06 checks: a pad tap with the cursor on a DSI-1 bar icon (1100,20) opened `omarchy-keyboard-panel`; a quick re-touch and move kept the panel open (dismiss layer was present on DP-1 but did not close it) and moved the pointer (1100,20 → 1184,20); a double tap is two left clicks at the same cell; tap + hold (~200 ms) + move still drags (press and release at different cells). lowerdeck left running.
 
+## パネルがすぐ閉じる件 / Dismiss layer stacking (2026-12-06 01:07 JST Asia/Tokyo)
+- れいなさんの実機では、パネルを開いたあと下画面で動かそうとすると閉じていた。以前の evdev 注入は dismiss が載る前に 2 回目のタッチを送っていたので、コンポジタ経路の再現になっていなかった。
+- 再現（uinput 仮想タッチ `lowerdeck-vtouch` を `hl.device({ name = "lowerdeck-vtouch", output = "DP-1" })` で DP-1 にだけ割り当て。hypr 設定はディスクに書いていない）: DSI-1 のバーアイコンを Himax 経由でタップすると、DSI-1 overlay に `omarchy-keyboard-panel`、DP-1 overlay は下から `omarchy-notifications` / `lowerdeck` / `omarchy-keyboard-panel-dismiss`（全面、最前面）。その状態で DP-1 を触るとパネルが閉じ、ポインタは動かない。仮説どおり。
+- Hyprland 0.57 の `hl.layer_rule` に入力無視や z-index はない（`order` は exclusive zone の予約順）。永続 hypr / Omarchy QML は未変更。
+- 修正: socket2 の `openlayer` で dismiss（または DP-1 上の panel）が lowerdeck より上なら、同じ `wl_surface` の layer-shell ロールを作り直して最前面に出す（gpui patch `0003`）。最初の作り直しは configure 前にバッファが付いたままコミットして Hyprland の protocol error（`layerSurface was not configured, but a buffer was attached`）で落ちた。対策: 旧ロール破棄前に `attach(None)`、破棄中の `Closed` は無視し、新しいロールの最初の commit はバッファなし。タップドラッグ hold-to-engage はそのまま。
+- 検証 2026-12-06 01:07 JST Asia/Tokyo（sha256 `869f29fa026a4528f8ea87d4a50efd0300c43d89ce96adadee78e7dc5e4dbe49`、以前のバイナリは `~/.local/bin/lowerdeck.bak-pre-restack` = `4845d77f…`）: パネルを開くと DP-1 overlay は下から `omarchy-notifications` / `omarchy-keyboard-panel-dismiss` / `lowerdeck`。パッド座標（phys 640,780）を uinput でドラッグしてもパネルは開いたまま、カーソルは 600,337 → 903,337。キー入力テストは Alacritty に `qp`。仮想デバイスは削除済み。live の `hl.device` マッピングはディスク未書き込み（デバイス不在のまま compositor メモリに残る可能性あり）。lowerdeck は動作中のまま。
+- Quickshell 側で DP-1 に dismiss twin を出さない user override は不要になった（lowerdeck 側で対処済み）。代替としては残るが未適用。
+
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).

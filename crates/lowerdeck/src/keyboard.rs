@@ -188,6 +188,20 @@ impl Keyboard {
             crate::hypr::spawn_cursor_keeper();
         }
 
+        // When an Omarchy panel maps a dismiss twin above us, remake our
+        // layer surface so we sit on top and keep receiving wl_touch.
+        let (rs_tx, rs_rx) = async_channel::unbounded::<()>();
+        crate::hypr::spawn_layer_restack_watcher(k.config.output.clone(), move || {
+            let _ = rs_tx.try_send(());
+        });
+        let rs_task = cx.spawn(async move |this, cx| {
+            while rs_rx.recv().await.is_ok() {
+                gpui_linux::layer_restack::request();
+                let _ = this.update(cx, |_, cx| cx.notify());
+            }
+        });
+        k._tasks.push(rs_task);
+
         // Hyprland workspace watcher (full-screen deck's workspace buttons).
         if k.full {
             let (ws_tx, ws_rx) = async_channel::unbounded::<Option<i64>>();

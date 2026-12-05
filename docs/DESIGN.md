@@ -144,7 +144,7 @@
 - 丸ボタン：Hold は左ボタンを押しっぱなしにするトグル。Close は `hl.dsp.window.close()`。キーボードは表示切替。
 - タイル：terminal は `terminal`（`xdg-terminal-exec`）。
 - **変換中**（Mozc の preedit や候補があるとき）は、ファンクション行を候補バーに一時的に置き換える。
-- トラックパッドは両方の表示で有効。
+- トラックパッドは両方の表示で有効。Omarchy パネルの dismiss 層が DP-1 の Overlay で後から載るとタッチを奪うので、lowerdeck は `openlayer` を見て layer-shell を作り直し、自分を最前面に戻す。
 - **スタブ**（配置だけ）：マイク、bot、+、display/link/bluetooth/wifi/volume/battery のパネル。押すとログを出すだけ。
 - 3本指スワイプはホイール単位のスクロール（Pocket は 2本指スクロールとピンチ。lowerdeck は 2本指＝なめらかなスクロール、3本指＝段階的なスクロール）。
 - **Pocket との違い**：

@@ -220,6 +220,105 @@ pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
     }
 }
 
+/// Namespaces of overlay surfaces that, if mapped after lowerdeck on the
+/// same output, would steal touch input. The Omarchy panel's dismiss twin
+/// is the one that shows up on the deck's screen.
+const COVERING_NAMESPACES: &[&str] = &[
+    "omarchy-keyboard-panel-dismiss",
+    "omarchy-keyboard-panel",
+];
+
+/// Overlay namespaces on `monitor`, in the order `hyprctl layers` lists them
+/// (first = bottom, last = top).
+pub fn parse_overlay_namespaces(text: &str, monitor: &str) -> Vec<String> {
+    let mut mon = String::new();
+    let mut in_overlay = false;
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("Monitor ") {
+            mon = rest.split_whitespace().next().unwrap_or("").trim_end_matches(':').to_string();
+            in_overlay = false;
+            continue;
+        }
+        let trimmed = line.trim();
+        if trimmed.starts_with("Layer level") {
+            in_overlay = trimmed.contains("(overlay)");
+            continue;
+        }
+        if in_overlay && mon == monitor {
+            if let Some(idx) = trimmed.find("namespace:") {
+                let ns = trimmed[idx + "namespace:".len()..]
+                    .split(',')
+                    .next()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string();
+                if !ns.is_empty() {
+                    out.push(ns);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// True when a covering overlay (dismiss or the panel itself) is stacked
+/// above `lowerdeck` on `monitor`.
+pub fn covering_layer_above_lowerdeck(text: &str, monitor: &str) -> bool {
+    let names = parse_overlay_namespaces(text, monitor);
+    let Some(ld) = names.iter().position(|n| n == "lowerdeck") else {
+        return false;
+    };
+    names.iter().skip(ld + 1).any(|n| COVERING_NAMESPACES.contains(&n.as_str()))
+}
+
+/// Watches socket2 `openlayer` / `closelayer` and signals `on_need` when a
+/// covering overlay is above lowerdeck on `output`. Nothing is written to disk.
+pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + 'static) {
+    let (Ok(xdg), Ok(sig)) = (
+        std::env::var("XDG_RUNTIME_DIR"),
+        std::env::var("HYPRLAND_INSTANCE_SIGNATURE"),
+    ) else {
+        log::warn!("Hyprland env missing; layer restack watcher disabled");
+        return;
+    };
+    let sock_path = format!("{}/hypr/{}/.socket2.sock", xdg, sig);
+    let _ = thread::Builder::new()
+        .name("lowerdeck-restack".into())
+        .spawn(move || loop {
+            if let Ok(stream) = UnixStream::connect(&sock_path) {
+                for line in BufReader::new(stream).lines() {
+                    match line {
+                        Ok(l) if l.starts_with("openlayer>>") || l.starts_with("closelayer>>") => {
+                            let ns = l.split(">>").nth(1).unwrap_or("");
+                            let interesting = ns == "omarchy-keyboard-panel-dismiss"
+                                || ns == "omarchy-keyboard-panel"
+                                || ns == "lowerdeck";
+                            if !interesting {
+                                continue;
+                            }
+                            let text = Command::new("hyprctl")
+                                .arg("layers")
+                                .output()
+                                .ok()
+                                .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                                .unwrap_or_default();
+                            if covering_layer_above_lowerdeck(&text, &output) {
+                                log::info!(
+                                    "lowerdeck: covering overlay above us on {output}; restacking"
+                                );
+                                on_need();
+                            }
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(2));
+        });
+}
+
 /// Runs `<cmd> <args...>` without waiting. Logs a warning on spawn error.
 pub fn spawn_cmd(cmd: &str, args: &[&str]) {
     match Command::new(cmd).args(args).spawn() {
@@ -239,5 +338,50 @@ mod tests {
         assert_eq!(parse_monitors(SAMPLE, "DSI-1"), Some(3));
         assert_eq!(parse_monitors(SAMPLE, "DP-1"), Some(11));
         assert_eq!(parse_monitors(SAMPLE, "HDMI-A-1"), None);
+    }
+
+    const LAYERS: &str = r#"
+Monitor DSI-1:
+	Layer level 3 (overlay):
+		Layer abc: xywh: 0 0 1200 675, a: 1, namespace: omarchy-keyboard-panel, pid: 1
+Monitor DP-1:
+	Layer level 2 (top):
+		Layer bar: xywh: 0 675 800 26, a: 1, namespace: omarchy-bar, pid: 1
+	Layer level 3 (overlay):
+		Layer n: xywh: 301 675 499 600, a: 1, namespace: omarchy-notifications, pid: 1
+		Layer ld: xywh: 0 675 800 600, a: 1, namespace: lowerdeck, pid: 2
+		Layer d: xywh: 0 675 800 600, a: 1, namespace: omarchy-keyboard-panel-dismiss, pid: 1
+"#;
+
+    #[test]
+    fn overlay_order_and_covering() {
+        assert_eq!(
+            parse_overlay_namespaces(LAYERS, "DP-1"),
+            vec![
+                "omarchy-notifications",
+                "lowerdeck",
+                "omarchy-keyboard-panel-dismiss"
+            ]
+        );
+        assert!(covering_layer_above_lowerdeck(LAYERS, "DP-1"));
+        assert!(!covering_layer_above_lowerdeck(LAYERS, "DSI-1"));
+        let already_top = LAYERS.replace(
+            "namespace: lowerdeck, pid: 2\n\t\tLayer d: xywh: 0 675 800 600, a: 1, namespace: omarchy-keyboard-panel-dismiss, pid: 1",
+            "namespace: omarchy-keyboard-panel-dismiss, pid: 1\n\t\tLayer ld: xywh: 0 675 800 600, a: 1, namespace: lowerdeck, pid: 2",
+        );
+        // The above replace is fragile because of escaped newlines in the replace string.
+        // Use a dedicated already-on-top sample instead.
+        let _ = already_top;
+        let top = r#"
+Monitor DP-1:
+	Layer level 3 (overlay):
+		Layer d: xywh: 0 675 800 600, a: 1, namespace: omarchy-keyboard-panel-dismiss, pid: 1
+		Layer ld: xywh: 0 675 800 600, a: 1, namespace: lowerdeck, pid: 2
+"#;
+        assert!(!covering_layer_above_lowerdeck(top, "DP-1"));
+        assert_eq!(
+            parse_overlay_namespaces(top, "DP-1"),
+            vec!["omarchy-keyboard-panel-dismiss", "lowerdeck"]
+        );
     }
 }
