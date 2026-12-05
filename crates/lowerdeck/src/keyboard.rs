@@ -42,6 +42,7 @@ pub struct Keyboard {
     pub lit: HashSet<usize>,
     pub repeaters: HashMap<i64, (usize, Repeater)>,
     pub repeat_task: Option<Task<()>>,
+    pub pad_hold_task: Option<Task<()>>,
     pub vk: Option<VirtualKeyboard>,
     pub kimpanel: Option<Kimpanel>,
     pub candidates: CandidateState,
@@ -124,6 +125,7 @@ impl Keyboard {
             lit: HashSet::new(),
             repeaters: HashMap::new(),
             repeat_task: None,
+            pad_hold_task: None,
             vk,
             kimpanel,
             candidates: CandidateState::default(),
@@ -608,5 +610,32 @@ impl Keyboard {
             }
         });
         self.repeat_task = Some(task);
+    }
+
+    pub(crate) fn ensure_pad_hold_task(&mut self, cx: &mut Context<Self>) {
+        let prev = self.pad_hold_task.take();
+        drop(prev);
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let cont = this
+                    .update(cx, |this, cx| {
+                        let now = this.now_ms();
+                        let outs = this.gesture.tick(now);
+                        if !outs.is_empty() {
+                            this.emit_pointer(outs);
+                        }
+                        cx.notify();
+                        this.gesture.has_pending_tap_drag()
+                    })
+                    .unwrap_or(false);
+                if !cont {
+                    break;
+                }
+            }
+        });
+        self.pad_hold_task = Some(task);
     }
 }

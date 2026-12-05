@@ -41,6 +41,8 @@ pub struct PadConfig {
     pub tap_slop: f32,
     pub tap_drag: bool,
     pub tap_drag_ms: u64,
+    /// How long the second touch must stay within `tap_slop` before tap-drag engages.
+    pub tap_drag_hold_ms: u64,
     /// Finger travel (px, mean of the fingers) per wheel step of a three-finger swipe.
     pub swipe_step: f32,
     pub ghost_ms: u64,
@@ -57,7 +59,8 @@ impl Default for PadConfig {
             tap_ms: 200,
             tap_slop: 8.0,
             tap_drag: true,
-            tap_drag_ms: 250,
+            tap_drag_ms: 200,
+            tap_drag_hold_ms: 180,
             swipe_step: 30.0,
             ghost_ms: 30,
             ghost_distance: 30.0,
@@ -76,6 +79,7 @@ impl PadConfig {
             tap_slop: c.tap_slop,
             tap_drag: c.tap_drag,
             tap_drag_ms: c.tap_drag_ms,
+            tap_drag_hold_ms: c.tap_drag_hold_ms,
             swipe_step: c.swipe_step,
             ghost_ms: c.ghost_ms,
             ghost_distance: c.ghost_distance,
@@ -115,6 +119,7 @@ pub struct Gesture {
     drag_id: Option<i64>,
     drag_button_held: bool,
     drag_happened: bool,
+    drag_pending: bool,
     last_tap_up: Option<u64>,
 }
 
@@ -136,6 +141,7 @@ impl Gesture {
             drag_id: None,
             drag_button_held: false,
             drag_happened: false,
+            drag_pending: false,
             last_tap_up: None,
         }
     }
@@ -220,6 +226,7 @@ impl Gesture {
         self.drag_id = None;
         self.drag_button_held = false;
         self.drag_happened = false;
+        self.drag_pending = false;
     }
 
     pub fn down(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
@@ -227,7 +234,7 @@ impl Gesture {
             return self.motion(id, x, y, t_ms);
         }
 
-        let mut out = Vec::new();
+        let out = Vec::new();
         let is_new_gesture = self.fingers.is_empty();
 
         if is_new_gesture {
@@ -244,22 +251,19 @@ impl Gesture {
             self.drag_id = None;
             self.drag_button_held = false;
             self.drag_happened = false;
+            self.drag_pending = false;
 
             if let Some(lt) = self.last_tap_up.take() {
                 if self.cfg.tap_drag && t_ms >= lt && t_ms - lt <= self.cfg.tap_drag_ms {
-                    self.drag = true;
+                    // Do not press on the second touch-down. Hold-to-engage
+                    // (tick/motion) or a quick lift (second click) decides later.
+                    self.drag_pending = true;
                     self.drag_id = Some(id);
-                    self.drag_button_held = true;
-                    self.drag_happened = true;
-                    out.push(PointerOut::Button {
-                        button: Button::Left,
-                        pressed: true,
-                    });
                 }
             }
         }
 
-        let confirmed = is_new_gesture || self.drag || self.drag_happened;
+        let confirmed = is_new_gesture || self.drag || self.drag_happened || self.drag_pending;
 
         self.fingers.insert(
             id,
@@ -301,6 +305,34 @@ impl Gesture {
         }
 
         let mut out = Vec::new();
+
+        if self.drag_pending && Some(id) == self.drag_id {
+            let dist = {
+                let dx = x - f.start_x;
+                let dy = y - f.start_y;
+                (dx * dx + dy * dy).sqrt()
+            };
+            let elapsed = t_ms.saturating_sub(f.down_t);
+            if elapsed >= self.cfg.tap_drag_hold_ms {
+                self.engage_drag();
+                out.push(PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true,
+                });
+                // Fall through to the drag motion path below.
+            } else if dist > self.cfg.tap_slop {
+                self.drag_pending = false;
+                self.drag_id = None;
+                // Fall through to ordinary single-finger pointer motion.
+            } else {
+                if let Some(fp) = self.fingers.get_mut(&id) {
+                    fp.last_x = x;
+                    fp.last_y = y;
+                    fp.last_t = t_ms;
+                }
+                return out;
+            }
+        }
 
         if self.drag {
             if Some(id) != self.drag_id {
@@ -459,6 +491,23 @@ impl Gesture {
 
         let mut out = Vec::new();
 
+        if self.drag_pending && Some(id) == self.drag_id {
+            self.drag_pending = false;
+            self.drag_id = None;
+            out.push(PointerOut::Button {
+                button: Button::Left,
+                pressed: true,
+            });
+            out.push(PointerOut::Button {
+                button: Button::Left,
+                pressed: false,
+            });
+            if self.fingers.is_empty() {
+                self.reset_gesture();
+            }
+            return out;
+        }
+
         if self.drag {
             if Some(id) == self.drag_id {
                 self.drag_button_held = false;
@@ -549,6 +598,47 @@ impl Gesture {
 
     pub fn active(&self) -> bool {
         !self.fingers.is_empty()
+    }
+
+    pub fn has_pending_tap_drag(&self) -> bool {
+        self.drag_pending
+    }
+
+    fn engage_drag(&mut self) {
+        self.drag_pending = false;
+        self.drag = true;
+        self.drag_button_held = true;
+        self.drag_happened = true;
+    }
+
+    /// Engage delayed tap-drag once the second touch has stayed within slop
+    /// for `tap_drag_hold_ms`. Safe to call at any time.
+    pub fn tick(&mut self, t_ms: u64) -> Vec<PointerOut> {
+        if !self.drag_pending {
+            return Vec::new();
+        }
+        let Some(id) = self.drag_id else {
+            return Vec::new();
+        };
+        let Some(f) = self.fingers.get(&id).copied() else {
+            return Vec::new();
+        };
+        let dist = {
+            let dx = f.last_x - f.start_x;
+            let dy = f.last_y - f.start_y;
+            (dx * dx + dy * dy).sqrt()
+        };
+        if dist > self.cfg.tap_slop {
+            return Vec::new();
+        }
+        if t_ms.saturating_sub(f.down_t) < self.cfg.tap_drag_hold_ms {
+            return Vec::new();
+        }
+        self.engage_drag();
+        vec![PointerOut::Button {
+            button: Button::Left,
+            pressed: true,
+        }]
     }
 }
 
@@ -869,6 +959,9 @@ mod tests {
         );
 
         let out = g.down(1, 10.0, 10.0, 60);
+        assert!(out.is_empty());
+
+        let out = g.tick(240);
         assert_eq!(
             out,
             vec![PointerOut::Button {
@@ -877,11 +970,11 @@ mod tests {
             }]
         );
 
-        let out = g.motion(1, 20.0, 10.0, 70);
+        let out = g.motion(1, 20.0, 10.0, 250);
         assert_eq!(out.len(), 1);
         assert!(matches!(out[0], PointerOut::Motion { .. }));
 
-        let out = g.up(1, 80);
+        let out = g.up(1, 260);
         assert_eq!(
             out,
             vec![PointerOut::Button {
@@ -938,7 +1031,7 @@ mod tests {
         assert!(g.down(1, 10.0, 10.0, 0).is_empty());
         assert!(g.up(1, 50).len() == 2);
 
-        let out = g.down(1, 10.0, 10.0, 301);
+        let out = g.down(1, 10.0, 10.0, 251);
         assert!(out.is_empty());
 
         let out = g.up(1, 350);
@@ -978,20 +1071,20 @@ mod tests {
         );
 
         let out = g.down(1, 10.0, 10.0, 60);
-        assert_eq!(
-            out,
-            vec![PointerOut::Button {
-                button: Button::Left,
-                pressed: true
-            }]
-        );
+        assert!(out.is_empty());
         let out = g.up(1, 70);
         assert_eq!(
             out,
-            vec![PointerOut::Button {
-                button: Button::Left,
-                pressed: false
-            }]
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
         );
 
         let out = g.down(1, 10.0, 10.0, 80);
@@ -1018,6 +1111,8 @@ mod tests {
         assert!(g.down(1, 10.0, 10.0, 0).is_empty());
         let _ = g.up(1, 50);
         let out = g.down(1, 10.0, 10.0, 60);
+        assert!(out.is_empty());
+        let out = g.tick(240);
         assert_eq!(
             out,
             vec![PointerOut::Button {
@@ -1035,6 +1130,58 @@ mod tests {
             }]
         );
         assert!(!g.active());
+    }
+
+    #[test]
+    fn tap_then_immediate_move_is_pointer_not_drag() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert_eq!(g.up(1, 50).len(), 2);
+
+        assert!(g.down(1, 10.0, 10.0, 60).is_empty());
+        let out = g.motion(1, 30.0, 10.0, 80);
+        assert!(out.iter().all(|e| !matches!(e, PointerOut::Button { .. })));
+        assert!(out.iter().any(|e| matches!(e, PointerOut::Motion { .. })));
+        let out = g.up(1, 100);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn tap_then_hold_then_move_drags() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert_eq!(g.up(1, 50).len(), 2);
+
+        assert!(g.down(1, 10.0, 10.0, 60).is_empty());
+        let out = g.tick(240);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true
+            }]
+        );
+        let out = g.motion(1, 20.0, 10.0, 250);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], PointerOut::Motion { .. }));
+        let out = g.up(1, 260);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: false
+            }]
+        );
+    }
+
+    #[test]
+    fn tick_before_hold_is_idle() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert_eq!(g.up(1, 50).len(), 2);
+        assert!(g.down(1, 10.0, 10.0, 60).is_empty());
+        assert!(g.tick(239).is_empty());
+        assert!(g.has_pending_tap_drag());
     }
 
     #[test]

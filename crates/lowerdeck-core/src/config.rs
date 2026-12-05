@@ -30,6 +30,7 @@ pub struct Config {
     pub tap_slop: f32,
     pub tap_drag: bool,
     pub tap_drag_ms: u64,
+    pub tap_drag_hold_ms: u64,
     pub swipe_step: f32,
     pub keep_cursor_visible: bool,
     pub full_font_scale: f32,
@@ -43,7 +44,7 @@ pub struct Config {
     pub apps_command: String,
     pub bot_command: String,
     pub mic_command: String,
-    /// Shown when the battery icon is tapped; Omarchy's battery panel needs upower, which the Duo lacks, so use the notification.
+    /// Shown when the battery icon is tapped. Defaults to Omarchy's power panel; `omarchy-notification-battery` is a fallback if the panel is unavailable.
     pub battery_command: String,
     /// Opens a status panel; `{panel}` is e.g. `omarchy.network`.
     pub panel_command: String,
@@ -75,7 +76,8 @@ impl Default for Config {
             tap_ms: 200,
             tap_slop: 8.0,
             tap_drag: true,
-            tap_drag_ms: 250,
+            tap_drag_ms: 200,
+            tap_drag_hold_ms: 180,
             swipe_step: 30.0,
             keep_cursor_visible: true,
             full_font_scale: 1.4,
@@ -87,7 +89,7 @@ impl Default for Config {
             apps_command: "{shell} omarchy.dock apps".to_string(),
             bot_command: "omarchy-agent --pick".to_string(),
             mic_command: "omarchy-dictation toggle".to_string(),
-            battery_command: "omarchy-notification-battery".to_string(),
+            battery_command: "{shell} shell toggle omarchy.power '{}'".to_string(),
             panel_command: "{shell} shell toggle {panel} '{}'".to_string(),
             status_interval_s: 5,
             ghost_ms: 30,
@@ -187,12 +189,14 @@ mod tests {
             candidate-bar-height = 55.0
             repeat-max = 10
             kimpanel = false
+            tap-drag-hold-ms = 150
         "#;
 
         let config = parse(text).unwrap();
         assert_eq!(config.candidate_bar_height, 55.0);
         assert_eq!(config.repeat_max, 10);
         assert!(!config.kimpanel);
+        assert_eq!(config.tap_drag_hold_ms, 150);
     }
 
     #[test]

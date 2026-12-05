@@ -28,6 +28,9 @@ impl Keyboard {
                 let t = self.now_ms();
                 let outs = self.gesture.down(id, x, y, t);
                 self.emit_pointer(outs);
+                if self.gesture.has_pending_tap_drag() {
+                    self.ensure_pad_hold_task(cx);
+                }
             }
             DeckHit::Strip(item) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
