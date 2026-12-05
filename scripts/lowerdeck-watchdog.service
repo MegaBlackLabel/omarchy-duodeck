@@ -1,0 +1,6 @@
+[Unit]
+Description=Watchdog for Omarchy lowerdeck on DP-1
+
+[Service]
+Type=oneshot
+ExecStart=/home/alarm/.local/bin/lowerdeck-watchdog.sh

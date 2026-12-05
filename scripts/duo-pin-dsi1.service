@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep Hyprland focus on DSI-1 (Duo top screen)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+ExecStart=/home/alarm/.local/bin/duo-pin-dsi1.sh
+
+[Install]
+WantedBy=graphical-session.target

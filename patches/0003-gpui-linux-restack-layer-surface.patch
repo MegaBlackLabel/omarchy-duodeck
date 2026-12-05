@@ -30,11 +30,53 @@ index a1c06ba..f668973 100644
 +        });
 +    }
 +}
+diff --git a/vendor/gpui-pre-linux/src/linux/platform.rs b/vendor/gpui-pre-linux/src/linux/platform.rs
+index ed77695..1bc58be 100644
+--- a/vendor/gpui-pre-linux/src/linux/platform.rs
++++ b/vendor/gpui-pre-linux/src/linux/platform.rs
+@@ -671,9 +671,10 @@ impl Platform for LinuxPlatform {
+             .borrow_mut()
+             .take()
+             .expect("App is already running");
+-        event_loop
+-            .run(None, &mut (), |_| self.apply_pending_mode())
+-            .log_err();
++        if let Err(err) = event_loop.run(None, &mut (), |_| self.apply_pending_mode()) {
++            log::error!("lowerdeck: fatal event loop error: {err}");
++            std::process::exit(1);
++        }
+ 
+         let quit = self.with_common(|common| common.callbacks.quit.take());
+         if let Some(mut fun) = quit {
 diff --git a/vendor/gpui-pre-linux/src/linux/wayland/client.rs b/vendor/gpui-pre-linux/src/linux/wayland/client.rs
-index 2471186..ab3746a 100644
+index 2471186..1f6bfec 100644
 --- a/vendor/gpui-pre-linux/src/linux/wayland/client.rs
 +++ b/vendor/gpui-pre-linux/src/linux/wayland/client.rs
-@@ -1877,7 +1877,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for WaylandClientStatePtr {
+@@ -1245,7 +1245,22 @@ impl WaylandConnection {
+         client.register_source(
+             handle.insert_source(WaylandSource::new(conn, event_queue), {
+                 let mut client = pointer;
+-                move |_, queue, _| queue.dispatch_pending(&mut client)
++                move |_, queue, _| {
++                    // A protocol error on a dead layer surface is often only
++                    // surfaced on flush, and calloop-wayland-source treats
++                    // Protocol (unlike Io) as non-fatal — the loop would keep
++                    // committing and log-spam forever with no visible surface.
++                    let result = queue.dispatch_pending(&mut client);
++                    if let Err(ref err) = result {
++                        log::error!("lowerdeck: fatal Wayland dispatch: {err}");
++                        std::process::exit(1);
++                    }
++                    if let Err(err) = queue.flush() {
++                        log::error!("lowerdeck: fatal Wayland flush: {err}");
++                        std::process::exit(1);
++                    }
++                    result
++                }
+             }),
+             "failed to register Wayland connection source",
+         )?;
+@@ -1877,7 +1892,7 @@ impl Dispatch<xdg_toplevel::XdgToplevel, ObjectId> for WaylandClientStatePtr {
  impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for WaylandClientStatePtr {
      fn event(
          this: &mut Self,
@@ -43,7 +85,7 @@ index 2471186..ab3746a 100644
          event: <zwlr_layer_surface_v1::ZwlrLayerSurfaceV1 as Proxy>::Event,
          surface_id: &ObjectId,
          _: &Connection,
-@@ -1890,6 +1890,13 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for WaylandCl
+@@ -1890,6 +1905,13 @@ impl Dispatch<zwlr_layer_surface_v1::ZwlrLayerSurfaceV1, ObjectId> for WaylandCl
          };
  
          drop(state);
@@ -58,7 +100,7 @@ index 2471186..ab3746a 100644
  
          if should_close {
 diff --git a/vendor/gpui-pre-linux/src/linux/wayland/window.rs b/vendor/gpui-pre-linux/src/linux/wayland/window.rs
-index a1bf5da..ed98d29 100644
+index a1bf5da..2e60069 100644
 --- a/vendor/gpui-pre-linux/src/linux/wayland/window.rs
 +++ b/vendor/gpui-pre-linux/src/linux/wayland/window.rs
 @@ -41,7 +41,7 @@ use gpui::{
@@ -70,16 +112,17 @@ index a1bf5da..ed98d29 100644
      popup::PopupOptions,
      px, size,
  };
-@@ -143,6 +143,8 @@ pub struct WaylandWindowState {
+@@ -143,6 +143,9 @@ pub struct WaylandWindowState {
      client_inset: Option<Pixels>,
      client_corner_radii: Corners<Pixels>,
      accesskit_adapter: Option<accesskit_unix::Adapter>,
 +    /// Set around a layer-shell restack so a Closed from the old role is ignored.
 +    ignore_next_layer_closed: bool,
++    restack_pending: bool,
  }
  
  pub enum WaylandSurfaceState {
-@@ -218,6 +220,15 @@ impl WaylandSurfaceState {
+@@ -218,6 +221,15 @@ impl WaylandSurfaceState {
              return Ok(WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
                  layer_surface,
                  anchor: options.anchor,
@@ -95,7 +138,7 @@ index a1bf5da..ed98d29 100644
              }));
          }
  
-@@ -328,6 +339,15 @@ pub struct WaylandXdgSurfaceState {
+@@ -328,6 +340,15 @@ pub struct WaylandXdgSurfaceState {
  pub struct WaylandLayerSurfaceState {
      layer_surface: zwlr_layer_surface_v1::ZwlrLayerSurfaceV1,
      anchor: Anchor,
@@ -111,15 +154,16 @@ index a1bf5da..ed98d29 100644
  }
  
  pub struct WaylandPopupSurfaceState {
-@@ -658,6 +678,7 @@ impl WaylandWindowState {
+@@ -658,6 +679,8 @@ impl WaylandWindowState {
              client_inset: None,
              client_corner_radii: Corners::default(),
              accesskit_adapter: None,
 +            ignore_next_layer_closed: false,
++            restack_pending: false,
          })
      }
  
-@@ -882,6 +903,7 @@ impl WaylandWindow {
+@@ -882,6 +905,7 @@ impl WaylandWindow {
              .as_ref()
              .map(|viewporter| viewporter.get_viewport(&surface, &globals.qh, ()));
  
@@ -127,7 +171,7 @@ index a1bf5da..ed98d29 100644
          let frame_ping = globals.frame_ping.clone();
          let this = Self(WaylandWindowStatePtr {
              state: Rc::new(RefCell::new(WaylandWindowState::new(
-@@ -902,6 +924,13 @@ impl WaylandWindow {
+@@ -902,6 +926,13 @@ impl WaylandWindow {
              frame_ping,
          });
  
@@ -141,7 +185,7 @@ index a1bf5da..ed98d29 100644
          // Kick things off
          surface.commit();
  
-@@ -914,6 +943,91 @@ impl WaylandWindowStatePtr {
+@@ -914,6 +945,99 @@ impl WaylandWindowStatePtr {
          self.state.borrow().handle
      }
  
@@ -149,6 +193,9 @@ index a1bf5da..ed98d29 100644
 +    /// the compositor maps it last (top) among overlay peers on this output.
 +    pub fn restack_layer_surface(&self) {
 +        let mut state = self.state.borrow_mut();
++        if state.restack_pending {
++            return;
++        }
 +        let WaylandSurfaceState::LayerShell(ls) = &state.surface_state else {
 +            return;
 +        };
@@ -174,7 +221,11 @@ index a1bf5da..ed98d29 100644
 +        // is a protocol error (Hyprland: "layerSurface was not configured,
 +        // but a buffer was attached") and kills the client.
 +        state.ignore_next_layer_closed = true;
++        state.restack_pending = true;
++        // Unmap first (null attach + commit) so the new role's first commit
++        // cannot still carry the previous buffer.
 +        state.surface.attach(None, 0, 0);
++        state.surface.commit();
 +        old_layer_surface.destroy();
 +
 +        let layer_surface = layer_shell.get_layer_surface(
@@ -219,7 +270,8 @@ index a1bf5da..ed98d29 100644
 +            output,
 +        });
 +        state.surface.commit();
-+        state.ignore_next_layer_closed = false;
++        // ignore_next_layer_closed / restack_pending stay set until Configure
++        // (or a stale Closed) so a second remake cannot start mid-handshake.
 +    }
 +
 +    pub(crate) fn current_layer_surface_id(&self) -> Option<ObjectId> {
@@ -233,7 +285,16 @@ index a1bf5da..ed98d29 100644
      pub fn surface(&self) -> wl_surface::WlSurface {
          self.state.borrow().surface.clone()
      }
-@@ -1395,6 +1509,9 @@ impl WaylandWindowStatePtr {
+@@ -1387,6 +1511,8 @@ impl WaylandWindowStatePtr {
+                     visibility: WindowVisibility::Visible,
+                     tiling: Tiling::default(),
+                 });
++                state.ignore_next_layer_closed = false;
++                state.restack_pending = false;
+                 drop(state);
+ 
+                 // just do the same thing we'd do as an xdg_surface
+@@ -1395,6 +1521,9 @@ impl WaylandWindowStatePtr {
                  false
              }
              zwlr_layer_surface_v1::Event::Closed => {

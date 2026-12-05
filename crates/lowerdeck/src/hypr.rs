@@ -186,7 +186,7 @@ pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
         Some(m) => {
             cmd.arg("-c")
                 .arg(
-                    "hyprctl dispatch \"hl.dsp.focus({ monitor = \\\"$0\\\" })\" >/dev/null 2>&1; exec sh -c \"$1\"",
+                    "hyprctl dispatch \"hl.dsp.focus({ monitor = \\\"$0\\\" })\" >/dev/null 2>&1; sleep 0.15; exec sh -c \"$1\"",
                 )
                 .arg(m)
                 .arg(script);
@@ -285,7 +285,11 @@ pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + '
     let sock_path = format!("{}/hypr/{}/.socket2.sock", xdg, sig);
     let _ = thread::Builder::new()
         .name("lowerdeck-restack".into())
-        .spawn(move || loop {
+        .spawn(move || {
+            let mut last_restack = std::time::Instant::now()
+                .checked_sub(Duration::from_secs(10))
+                .unwrap_or_else(std::time::Instant::now);
+            loop {
             if let Ok(stream) = UnixStream::connect(&sock_path) {
                 for line in BufReader::new(stream).lines() {
                     match line {
@@ -295,6 +299,11 @@ pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + '
                                 || ns == "omarchy-keyboard-panel"
                                 || ns == "lowerdeck";
                             if !interesting {
+                                continue;
+                            }
+                            // Ignore our own remake chatter and debounce so two
+                            // openlayer events cannot remake mid-configure.
+                            if last_restack.elapsed() < Duration::from_millis(600) {
                                 continue;
                             }
                             let text = Command::new("hyprctl")
@@ -307,7 +316,44 @@ pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + '
                                 log::info!(
                                     "lowerdeck: covering overlay above us on {output}; restacking"
                                 );
+                                last_restack = std::time::Instant::now();
                                 on_need();
+                            }
+                        }
+                        Ok(l)
+                            if l.starts_with("monitorremoved>>")
+                                || l.starts_with("monitorremovedv2>>") =>
+                        {
+                            if l.contains(&output) {
+                                log::warn!(
+                                    "lowerdeck: {output} removed; exiting so systemd can restart when it returns"
+                                );
+                                std::process::exit(1);
+                            }
+                        }
+                        Ok(l)
+                            if l.starts_with("monitoradded>>")
+                                || l.starts_with("monitoraddedv2>>") =>
+                        {
+                            if l.contains(&output) {
+                                // If we survived a blink without exiting, a
+                                // missing layer is recovered by exiting.
+                                thread::sleep(Duration::from_millis(400));
+                                let text = Command::new("hyprctl")
+                                    .arg("layers")
+                                    .output()
+                                    .ok()
+                                    .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+                                    .unwrap_or_default();
+                                if !parse_overlay_namespaces(&text, &output)
+                                    .iter()
+                                    .any(|n| n == "lowerdeck")
+                                {
+                                    log::warn!(
+                                        "lowerdeck: {output} is back but our layer is missing; exiting to respawn"
+                                    );
+                                    std::process::exit(1);
+                                }
                             }
                         }
                         Ok(_) => {}
@@ -316,6 +362,7 @@ pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + '
                 }
             }
             thread::sleep(Duration::from_secs(2));
+            }
         });
 }
 

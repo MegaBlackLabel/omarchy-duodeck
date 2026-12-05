@@ -671,9 +671,10 @@ impl Platform for LinuxPlatform {
             .borrow_mut()
             .take()
             .expect("App is already running");
-        event_loop
-            .run(None, &mut (), |_| self.apply_pending_mode())
-            .log_err();
+        if let Err(err) = event_loop.run(None, &mut (), |_| self.apply_pending_mode()) {
+            log::error!("lowerdeck: fatal event loop error: {err}");
+            std::process::exit(1);
+        }
 
         let quit = self.with_common(|common| common.callbacks.quit.take());
         if let Some(mut fun) = quit {

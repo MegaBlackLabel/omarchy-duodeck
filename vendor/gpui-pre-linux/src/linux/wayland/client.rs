@@ -1245,7 +1245,22 @@ impl WaylandConnection {
         client.register_source(
             handle.insert_source(WaylandSource::new(conn, event_queue), {
                 let mut client = pointer;
-                move |_, queue, _| queue.dispatch_pending(&mut client)
+                move |_, queue, _| {
+                    // A protocol error on a dead layer surface is often only
+                    // surfaced on flush, and calloop-wayland-source treats
+                    // Protocol (unlike Io) as non-fatal — the loop would keep
+                    // committing and log-spam forever with no visible surface.
+                    let result = queue.dispatch_pending(&mut client);
+                    if let Err(ref err) = result {
+                        log::error!("lowerdeck: fatal Wayland dispatch: {err}");
+                        std::process::exit(1);
+                    }
+                    if let Err(err) = queue.flush() {
+                        log::error!("lowerdeck: fatal Wayland flush: {err}");
+                        std::process::exit(1);
+                    }
+                    result
+                }
             }),
             "failed to register Wayland connection source",
         )?;

@@ -145,6 +145,7 @@ pub struct WaylandWindowState {
     accesskit_adapter: Option<accesskit_unix::Adapter>,
     /// Set around a layer-shell restack so a Closed from the old role is ignored.
     ignore_next_layer_closed: bool,
+    restack_pending: bool,
 }
 
 pub enum WaylandSurfaceState {
@@ -679,6 +680,7 @@ impl WaylandWindowState {
             client_corner_radii: Corners::default(),
             accesskit_adapter: None,
             ignore_next_layer_closed: false,
+            restack_pending: false,
         })
     }
 
@@ -947,6 +949,9 @@ impl WaylandWindowStatePtr {
     /// the compositor maps it last (top) among overlay peers on this output.
     pub fn restack_layer_surface(&self) {
         let mut state = self.state.borrow_mut();
+        if state.restack_pending {
+            return;
+        }
         let WaylandSurfaceState::LayerShell(ls) = &state.surface_state else {
             return;
         };
@@ -972,7 +977,11 @@ impl WaylandWindowStatePtr {
         // is a protocol error (Hyprland: "layerSurface was not configured,
         // but a buffer was attached") and kills the client.
         state.ignore_next_layer_closed = true;
+        state.restack_pending = true;
+        // Unmap first (null attach + commit) so the new role's first commit
+        // cannot still carry the previous buffer.
         state.surface.attach(None, 0, 0);
+        state.surface.commit();
         old_layer_surface.destroy();
 
         let layer_surface = layer_shell.get_layer_surface(
@@ -1017,7 +1026,8 @@ impl WaylandWindowStatePtr {
             output,
         });
         state.surface.commit();
-        state.ignore_next_layer_closed = false;
+        // ignore_next_layer_closed / restack_pending stay set until Configure
+        // (or a stale Closed) so a second remake cannot start mid-handshake.
     }
 
     pub(crate) fn current_layer_surface_id(&self) -> Option<ObjectId> {
@@ -1501,6 +1511,8 @@ impl WaylandWindowStatePtr {
                     visibility: WindowVisibility::Visible,
                     tiling: Tiling::default(),
                 });
+                state.ignore_next_layer_closed = false;
+                state.restack_pending = false;
                 drop(state);
 
                 // just do the same thing we'd do as an xdg_surface

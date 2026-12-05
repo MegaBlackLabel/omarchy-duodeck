@@ -105,6 +105,17 @@ Not done; no packages installed.
 - 検証 2026-12-06 01:07 JST Asia/Tokyo（sha256 `869f29fa026a4528f8ea87d4a50efd0300c43d89ce96adadee78e7dc5e4dbe49`、以前のバイナリは `~/.local/bin/lowerdeck.bak-pre-restack` = `4845d77f…`）: パネルを開くと DP-1 overlay は下から `omarchy-notifications` / `omarchy-keyboard-panel-dismiss` / `lowerdeck`。パッド座標（phys 640,780）を uinput でドラッグしてもパネルは開いたまま、カーソルは 600,337 → 903,337。キー入力テストは Alacritty に `qp`。仮想デバイスは削除済み。live の `hl.device` マッピングはディスク未書き込み（デバイス不在のまま compositor メモリに残る可能性あり）。lowerdeck は動作中のまま。
 - Quickshell 側で DP-1 に dismiss twin を出さない user override は不要になった（lowerdeck 側で対処済み）。代替としては残るが未適用。
 
+
+## メニューが下画面に出る / Deck 消失 (2026-12-06 01:55 JST Asia/Tokyo)
+- 原因 A: Omarchy の `OverlayWindow` はフォーカス中の出力に乗る。下画面タッチや lowerdeck のメニューボタンで focus が DP-1 に移ると、`omarchy-menu` が DP-1 に開く。DP-1 には bar / dock / notifications / background もある（Deck が消えているとバーからも開ける）。`run_sh` は DSI-1 に focus していたが、適用前にマップするレースがあった。
+- 原因 B: Wayland の `Protocol error` のあと calloop の flush が Protocol を致命扱いにせず、`Restart=no` のプロセスが生きたまま 60% CPU でログを埋め（約 894MB）、layer が消える。Hypr 再起動（connection reset）でも落ちうる。
+- 修正（検証 2026-12-06 01:55 JST Asia/Tokyo、sha256 `50f756366038eed4880db2509c568d84fda2add728cfc3a411370d90f86ffe92`、以前のバイナリは `~/.local/bin/lowerdeck.bak-pre-heal`）:
+  - dispatch/flush 失敗で exit 1。restack は configure 待ち中は再実行しない。`run_sh` は focus のあと 150ms 待つ（この経路ではメニューは DSI-1 に出た）。
+  - 永続ユニット `~/.config/systemd/user/lowerdeck.service`（`Restart=always` / `RestartSec=1`）。kill -9 のあと layer が復帰。
+  - watchdog timer（5 秒、起動直後と restack 中の欠落は無視。最初の短い判定は restack 中に誤って restart していた）。
+  - フォーカス固定は Lua の `monitor.focused` だけでは戻らなかった。`duo-pin-dsi1.service` が socket2 の `focusedmon>>DP-1` を見て DSI-1 に戻す（有効化済み）。focus 後にメニューは DSI-1。同一瞬間の summon はまだ DP-1 に載ることがある。
+  - DPMS off/on（両画面）でも lowerdeck layer は同じ pid のまま残った。
+- ロールバック: `~/.config/hypr/hyprland.lua.bak-menudp1` を戻し `duo-dsi1-menus.lua` を削除。`systemctl --user disable --now duo-pin-dsi1.service lowerdeck-watchdog.timer`。`~/.local/bin/duo-lowerdeck.sh.bak-menudp1` と `lowerdeck.bak-pre-heal` を戻す。
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
