@@ -1,0 +1,24 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lowerdeck-core",
+    "crates/lowerdeck-vk",
+    "crates/lowerdeck-kimpanel",
+    "crates/lowerdeck",
+]
+default-members = ["crates/lowerdeck-core"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/MegaBlackLabel/omarchy-lowerdeck"
+
+[patch.crates-io]
+# wl_touch support (based on zed PR #64079) + raw per-finger touch hook.
+gpui-pre-linux = { path = "vendor/gpui-pre-linux" }
+
+[profile.release]
+strip = true
+lto = "thin"
+codegen-units = 4
