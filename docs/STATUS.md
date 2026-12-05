@@ -39,6 +39,46 @@ Behaviour modelled on Omarchy Pocket's pad as described in its docs (no code use
 - **Flicker root cause:** `cursor:hide_on_touch` had silently returned to `true` (`set: false`) without a Hyprland restart — a config reload. Omarchy rewrote `~/.local/state/omarchy/toggles/hypr/bar-glassy.lua` (sourced by the config) at 16:09:29 together with `~/.config/omarchy/shell.json`, and with `misc:disable_autoreload = false` that reload restores every runtime-only value. The scroll path itself sends only axis events (no warp, no cursor shape or surface change); with hide_on_touch on, a two-finger scroll keeps the cursor hidden because touches mark "last input = touch" and axis events don't clear it, while one-finger moves alternate hide/show.
 - Mitigation (runtime only, `keep-cursor-visible = true` by default): lowerdeck sets `hl.config({ cursor = { hide_on_touch = false } })` via `hyprctl eval` at start and again on every `configreloaded` event from socket2 (verified with `hyprctl reload`). The persistent fix is a line in the user's Hyprland config (not applied).
 
+## ステータスアイコン、タイル、堅牢性 / Status icons, tiles, robustness (2026-12-05 20:45 JST)
+
+### ステータスアイコン / Status icons
+
+Pad view top row, refreshed every 5 s by a poller thread; config `status-interval-s`.
+
+- Battery: sysfs `/sys/class/power_supply` (type Battery) capacity + status; glyph by 10% bucket, charging variant; % under icon; tap runs `battery-command` = `omarchy-notification-battery` (Omarchy's battery panel `omarchy.power` needs `upower`, not installed on the Duo, so the panel never opens).
+- Wi-Fi: `nmcli radio wifi` + `nmcli -t -f TYPE,STATE,CONNECTION dev` (Duo uses NetworkManager; iwd is inactive); connected/disconnected/off glyphs; tap opens `omarchy.network`.
+- Bluetooth: `bluetoothctl show` + `bluetoothctl devices Connected`; off/on/connected(count); tap opens `omarchy.bluetooth`.
+- Volume: `wpctl get-volume @DEFAULT_AUDIO_SINK@`; glyph by level, muted; % under icon; tap opens `omarchy.audio`.
+- Display icon opens `omarchy.monitor`; Link icon is a stub (Pocket's proxy panel has no Omarchy equivalent).
+- Panels open with `qs ipc -n -p $OMARCHY_PATH/shell call -- shell toggle <panel> '{}'` (config `omarchy-shell`, `panel-command` with `{shell}`/`{panel}` placeholders) on the main monitor (DSI-1 is focused first). Panels show on DSI-1 with a full-screen dismiss layer on DP-1.
+- Omarchy's own `omarchy-shell` wrapper is broken on the Duo because `socat` is not installed ("omarchy-shell is not responding"), hence calling `qs ipc` directly.
+- `impala`, `bluetui`, `wiremix` are not installed; not needed.
+- Logo: shortcut-row Menu button shows the official Omarchy mark, glyph U+E900 of the installed `omarchy` icon font (same as Omarchy's bar); opens the Omarchy menu via `menu-command`. See NOTICE.
+
+### タイルとボタン / Tiles and buttons
+
+- Terminal tile: `terminal` = `omarchy-launch-terminal 2>/dev/null || alacritty` (`omarchy-launch-terminal` fails on the Duo: `xdg-terminal-exec` is not installed, so fallback is alacritty), launched on DSI-1.
+- `+` tile: `apps-command` = `{shell} omarchy.dock apps` (Omarchy app launcher dock-apps layer on DSI-1; walker is not used in this Omarchy version).
+- Bot tile: `bot-command` = `omarchy-agent --pick`; currently fails with "omarchy-shell is not responding" because `socat` is missing; set to empty to make it a logged no-op.
+- Mic button: `mic-command` = `omarchy-dictation toggle`; no dictation backend configured/installed (`voxtype`/`hyprwhspr` etc. absent), so it logs "No dictation backend configured"; works once a backend is installed and selected in Omarchy.
+
+### 堅牢性 / Robustness
+
+- Ghost-touch filter in the trackpad gesture engine: a finger that lands while another is down is ignored until it has lasted `ghost-ms` (30) and is `ghost-distance` (30 px) from the nearest confirmed finger; unit-tested (4 new tests, 84 core tests total).
+- Missed first tap after restart: could not be reproduced with synthetic touches (taps 0.6–5 s after start all registered). First six touch events after startup are now logged at info level with elapsed ms to diagnose recurrence. Earlier failures most likely `/tmp/pad.py` and test timing, not the app.
+- `cursor:hide_on_touch=false` is now persistent in `~/.config/hypr/input.lua` (done by user); runtime keeper stays as fallback.
+
+### ユーザーへの依頼 / Needs from the user
+
+Not done; no packages installed.
+
+| Need | Fixes | Status |
+| --- | --- | --- |
+| `socat` | `omarchy-shell` and Bot tile | Not installed |
+| `xdg-terminal-exec` | `omarchy-launch-terminal` | Not installed |
+| Dictation backend | Mic button | Not configured/installed |
+| `upower` | Battery panel | Not installed |
+
 ## 未検証 / Still untested
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).

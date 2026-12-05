@@ -137,7 +137,10 @@ impl Keyboard {
             StripItem::Wifi => self.run_on_main("wifi", &self.config.panel_command.clone(), Some("omarchy.network")),
             StripItem::Bluetooth => self.run_on_main("bluetooth", &self.config.panel_command.clone(), Some("omarchy.bluetooth")),
             StripItem::Volume => self.run_on_main("volume", &self.config.panel_command.clone(), Some("omarchy.audio")),
-            StripItem::Battery => self.run_on_main("battery", &self.config.panel_command.clone(), Some("omarchy.power")),
+            StripItem::Battery => {
+                let cmd = self.config.battery_command.clone();
+                self.run_on_main("battery", &cmd, None)
+            }
             StripItem::Link => log::info!("lowerdeck: Link has no Omarchy equivalent (Pocket's proxy panel); stub"),
         }
     }

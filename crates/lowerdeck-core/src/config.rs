@@ -43,6 +43,8 @@ pub struct Config {
     pub apps_command: String,
     pub bot_command: String,
     pub mic_command: String,
+    /// Shown when the battery icon is tapped; Omarchy's battery panel needs upower, which the Duo lacks, so use the notification.
+    pub battery_command: String,
     /// Opens a status panel; `{panel}` is e.g. `omarchy.network`.
     pub panel_command: String,
     pub status_interval_s: u64,
@@ -78,13 +80,14 @@ impl Default for Config {
             keep_cursor_visible: true,
             full_font_scale: 1.4,
             main_output: "DSI-1".to_string(),
-            terminal: "omarchy-launch-terminal".to_string(),
+            terminal: "omarchy-launch-terminal 2>/dev/null || alacritty".to_string(),
             menu_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"root\"}'".to_string(),
             omarchy_shell: "qs ipc -n -p \"${OMARCHY_PATH:-/usr/share/omarchy}/shell\" call --"
                 .to_string(),
             apps_command: "{shell} omarchy.dock apps".to_string(),
             bot_command: "omarchy-agent --pick".to_string(),
             mic_command: "omarchy-dictation toggle".to_string(),
+            battery_command: "omarchy-notification-battery".to_string(),
             panel_command: "{shell} shell toggle {panel} '{}'".to_string(),
             status_interval_s: 5,
             ghost_ms: 30,

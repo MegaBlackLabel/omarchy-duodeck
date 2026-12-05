@@ -316,6 +316,18 @@ impl Keyboard {
         if id != MOUSE_ID {
             self.last_touch_at = Some(Instant::now());
         }
+        static FIRST_TOUCHES: std::sync::atomic::AtomicU32 =
+            std::sync::atomic::AtomicU32::new(0);
+        if !matches!(phase, RawTouchPhase::Motion)
+            && FIRST_TOUCHES.load(std::sync::atomic::Ordering::Relaxed) < 6
+        {
+            let n = FIRST_TOUCHES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+            log::info!(
+                "lowerdeck: touch #{n} {phase:?} id={id} at {x:.0},{y:.0} {} ms after start, mode {:?}",
+                self.now_ms(),
+                self.mode
+            );
+        }
         if !matches!(phase, RawTouchPhase::Motion) {
             log::debug!("touch {id} {phase:?} {x:.0},{y:.0} mode {:?}", self.mode);
         }
