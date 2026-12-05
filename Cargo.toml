@@ -4,9 +4,9 @@ members = [
     "crates/lowerdeck-core",
     "crates/lowerdeck-vk",
     "crates/lowerdeck-kimpanel",
-    #"crates/lowerdeck",
+    "crates/lowerdeck",
 ]
-#default-members = ["crates/lowerdeck-core"]
+default-members = ["crates/lowerdeck-core", "crates/lowerdeck-vk", "crates/lowerdeck-kimpanel", "crates/lowerdeck"]
 
 [workspace.package]
 version = "0.1.0"

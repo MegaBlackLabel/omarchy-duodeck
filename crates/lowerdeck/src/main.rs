@@ -1,0 +1,107 @@
+
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+mod candidates;
+mod keyboard;
+mod render;
+
+use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
+use gpui::{
+    point, px, App, Bounds, PlatformDisplay, Size, WindowBackgroundAppearance, WindowBounds,
+    WindowKind, WindowOptions,
+};
+use gpui::prelude::*;
+use gpui_platform::application;
+use std::cell::RefCell;
+use std::collections::VecDeque;
+use std::rc::Rc;
+
+fn main() {
+    env_logger::init();
+
+    let config = lowerdeck_core::config::load();
+    let theme = lowerdeck_core::theme::load_theme();
+
+    application().run(move |cx: &mut App| {
+        let touches: Rc<RefCell<VecDeque<gpui_linux::raw_touch::RawTouch>>> =
+            Rc::new(RefCell::new(VecDeque::new()));
+        let (touch_tx, touch_rx) = async_channel::unbounded::<()>();
+
+        let touches_for_hook = touches.clone();
+        gpui_linux::raw_touch::set_raw_touch_hook(move |touch| {
+            touches_for_hook.borrow_mut().push_back(touch);
+            let _ = touch_tx.try_send(());
+        });
+
+        let expected_uuid = uuid::Uuid::new_v5(
+            &uuid::Uuid::NAMESPACE_DNS,
+            config.output.as_bytes(),
+        );
+
+        let displays = cx.displays();
+        let mut selected: Option<Rc<dyn PlatformDisplay>> = None;
+
+        for display in &displays {
+            if let Ok(uuid) = display.uuid() {
+                if uuid == expected_uuid {
+                    selected = Some(display.clone());
+                    break;
+                }
+            }
+        }
+
+        let selected = selected.or_else(|| {
+            log::warn!(
+                "output {} was not found; falling back to the lowest display",
+                config.output
+            );
+
+            displays
+                .iter()
+                .max_by(|a, b| {
+                    let ay = f32::from(a.bounds().origin.y);
+                    let by = f32::from(b.bounds().origin.y);
+                    ay.partial_cmp(&by).unwrap_or(std::cmp::Ordering::Equal)
+                })
+                .cloned()
+        });
+
+        let selected = selected.expect("no displays available");
+        let display_id = selected.id();
+        let display_width = f32::from(selected.bounds().size.width);
+        let width = if display_width > 0.0 {
+            display_width
+        } else {
+            800.0
+        };
+        let height = config.height;
+
+        cx.open_window(
+            WindowOptions {
+                titlebar: None,
+                window_bounds: Some(WindowBounds::Windowed(Bounds {
+                    origin: point(px(0.), px(0.)),
+                    size: Size::new(px(width), px(height)),
+                })),
+                app_id: Some("omarchy-lowerdeck".to_string()),
+                window_background: WindowBackgroundAppearance::Opaque,
+                kind: WindowKind::LayerShell(LayerShellOptions {
+                    namespace: "lowerdeck".to_string(),
+                    layer: Layer::Overlay,
+                    anchor: Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
+                    exclusive_zone: Some(px(height)),
+                    keyboard_interactivity: KeyboardInteractivity::None,
+                    ..Default::default()
+                }),
+                display_id: Some(display_id),
+                ..Default::default()
+            },
+            move |_, cx| {
+                cx.new(move |cx| {
+                    keyboard::Keyboard::new(config, theme, touches, touch_rx, cx)
+                })
+            },
+        )
+        .expect("failed to open lowerdeck window");
+    });
+}

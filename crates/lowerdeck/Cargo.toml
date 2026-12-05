@@ -1,0 +1,19 @@
+
+[package]
+name = "lowerdeck"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+gpui = { package = "gpui-pre", version = "=0.3.15", default-features = false, features = ["font-kit", "wayland"] }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.15", default-features = false, features = ["font-kit", "wayland", "runtime_shaders"] }
+gpui_linux = { package = "gpui-pre-linux", version = "=0.3.15", default-features = false, features = ["wayland"] }
+uuid = { version = "1", features = ["v5"] }
+async-channel = "2"
+log = "0.4"
+env_logger = "0.11"
+anyhow = "1"
+lowerdeck-core = { path = "../lowerdeck-core" }
+lowerdeck-vk = { path = "../lowerdeck-vk" }
+lowerdeck-kimpanel = { path = "../lowerdeck-kimpanel" }
