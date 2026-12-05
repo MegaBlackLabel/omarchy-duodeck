@@ -175,8 +175,22 @@ impl WaylandSurfaceState {
                 surface.id(),
             );
 
-            let width = f32::from(params.bounds.size.width);
-            let height = f32::from(params.bounds.size.height);
+            let mut width = f32::from(params.bounds.size.width);
+            let mut height = f32::from(params.bounds.size.height);
+            // omarchy-lowerdeck patch: a surface anchored to both opposite
+            // edges asks for size 0 on that axis, so the compositor stretches
+            // it to the output (the display bounds GPUI reports can be off
+            // under fractional scaling).
+            if options.anchor.contains(gpui::layer_shell::Anchor::LEFT)
+                && options.anchor.contains(gpui::layer_shell::Anchor::RIGHT)
+            {
+                width = 0.0;
+            }
+            if options.anchor.contains(gpui::layer_shell::Anchor::TOP)
+                && options.anchor.contains(gpui::layer_shell::Anchor::BOTTOM)
+            {
+                height = 0.0;
+            }
             layer_surface.set_size(width as u32, height as u32);
 
             layer_surface.set_anchor(super::layer_shell::wayland_anchor(options.anchor));

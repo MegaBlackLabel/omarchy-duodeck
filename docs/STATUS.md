@@ -7,16 +7,19 @@
 | `lowerdeck-vk` | `zwp_virtual_keyboard_v1` on its own Wayland connection/thread; US keymap via xkbcommon; non-US chars (¥ £ •) via a temporary one-key keymap (wvkbd style). Compiles; `examples/type_hello`. |
 | `lowerdeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 2 unit tests pass. |
 | `lowerdeck` (app) | GPUI layer-shell window (namespace `lowerdeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
-| gpui patch | `vendor/gpui-pre-linux` 0.3.15 + `patches/0001-…`: wl_touch (zed PR #64079, hand-merged imports) + `gpui_linux::raw_touch` hook. |
+| gpui patch | `vendor/gpui-pre-linux` 0.3.15 + `patches/0001-…`: wl_touch (zed PR #64079, hand-merged imports) + `gpui_linux::raw_touch` hook; `patches/0002-…`: layer surfaces anchored to both opposite edges request size 0 on that axis so the compositor stretches them. |
 | Builds | x86_64 and **aarch64** (cross: `gcc-aarch64-linux-gnu` + Debian arm64 multiarch dev libs). aarch64 release binary is stripped, 26 MB, needs only `libxkbcommon.so.0` + glibc ≥ 2.39 (Duo has 2.43). |
 
-## 未検証 / Untested (needs the device)
-- GPU: wgpu on Adreno 610 (turnip Vulkan 1.0, or GLES fallback via freedreno). Startup may fail without `vulkan-freedreno`; try `TU_DEBUG=noconform` or `WGPU_BACKEND=gl` if needed.
-- Real touch on DP-1 through the patched wl_touch; multi-finger behaviour.
-- Output selection (DP-1 uuid match) and exclusive zone on Hyprland 0.57.
+## 実機テスト結果 / On-device results (Duo Lite, 2026-12-05 15:20 JST)
+- GPU: wgpu picked **Turnip Adreno 610 (Vulkan)** with `vulkan-freedreno` 26.3.1; no `TU_DEBUG`/GL fallback needed.
+- Layer: `namespace lowerdeck`, DP-1, `xywh 0 975 800 300` (after `patches/0002-…`; before it, GPUI's display bounds under scale 1.6 gave 640 px wide).
+- Touch (injected ft5x06 events on DP-1) → virtual keyboard → fcitx5 → alacritty: `q p` / Shift+`a` → `A` / `z m` / `x` + Backspace (0x7f) / Enter all correct.
+- fcitx5 5.1.25 + Mozc: あ key toggles Mozc; `nihongo` + Space → fcitx5 sends `SetLookupTable` to lowerdeck's kimpanel; tapping a candidate sends `SelectCandidate`; Enter commits **日本語**.
+
+## 未検証 / Still untested
+- Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
+- Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
 - Virtual keyboard keymap switching for ¥/£/• in real apps.
-- fcitx5 + Mozc + kimpanel end-to-end (fcitx5 is not installed on the Duo yet).
-- Rendering details: fonts (JetBrainsMono Nerd Font + CJK fallback), label sizes/weights, colors on device.
 
 ## 既知の課題 / Known gaps
 - Hide key / SIGUSR show-hide / auto show via input-method not implemented (Hide is a stub).
