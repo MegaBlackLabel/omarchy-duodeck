@@ -15,6 +15,7 @@ use lowerdeck_core::repeat::Repeater;
 use lowerdeck_core::state::{KeyboardState, Output};
 use lowerdeck_core::theme::Theme;
 use lowerdeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
+use lowerdeck_core::deck::{deck_layout, DeckLayout, DeckView};
 use lowerdeck_core::trackpad::{Gesture, PadButton, PadConfig};
 use lowerdeck_vk::{VirtualKeyboard, VirtualPointer};
 
@@ -55,6 +56,15 @@ pub struct Keyboard {
     pub gesture: Gesture,
     pub pad_fingers: HashMap<i64, PadTarget>,
     pub pad_held: HashSet<PadButton>,
+    /// Full-screen deck (config height 0): Omarchy Pocket-style arrangement.
+    pub full: bool,
+    pub height: f32,
+    pub deck: Option<DeckLayout>,
+    pub active_ws: Option<u8>,
+    pub hold_drag: bool,
+    pub font_scale: f32,
+    keys_height: f32,
+    keys_mode: Option<Mode>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -82,6 +92,9 @@ impl Keyboard {
             }
         };
         let gesture = Gesture::new(PadConfig::from_config(&config));
+        let full = config.height <= 0.0;
+        let font_scale = if full { config.full_font_scale } else { 1.0 };
+        let main_output = config.main_output.clone();
 
         let mut kimpanel: Option<Kimpanel> = None;
         let mut cand_rx: Option<async_channel::Receiver<CandidateState>> = None;
@@ -122,6 +135,14 @@ impl Keyboard {
             gesture,
             pad_fingers: HashMap::new(),
             pad_held: HashSet::new(),
+            full,
+            height: 0.0,
+            deck: None,
+            active_ws: None,
+            hold_drag: false,
+            font_scale,
+            keys_height: 0.0,
+            keys_mode: None,
             _tasks: Vec::new(),
         };
 
@@ -159,20 +180,95 @@ impl Keyboard {
             k._tasks.push(cand_task);
         }
 
+        // Hyprland workspace watcher (full-screen deck's workspace buttons).
+        if k.full {
+            let (ws_tx, ws_rx) = async_channel::unbounded::<Option<i64>>();
+            crate::hypr::spawn_workspace_watcher(main_output, move |id| {
+                let _ = ws_tx.try_send(id);
+            });
+            let ws_task = cx.spawn(async move |this, cx| {
+                while let Ok(id) = ws_rx.recv().await {
+                    let _ = this.update(cx, |this, cx| {
+                        this.active_ws = id
+                            .filter(|i| *i > 0)
+                            .map(|i| (((i - 1) % 10) + 1) as u8);
+                        cx.notify();
+                    });
+                }
+            });
+            k._tasks.push(ws_task);
+        }
+
         k
+    }
+
+    pub fn composing(&self) -> bool {
+        let c = &self.candidates;
+        c.table_visible || (c.preedit_visible && !c.preedit.is_empty()) || !c.candidates.is_empty()
+    }
+
+    pub fn font_px(&self) -> f32 {
+        self.config.font_size * self.font_scale
+    }
+
+    pub fn small_font_px(&self) -> f32 {
+        self.config.small_font_size * self.font_scale
+    }
+
+    pub fn deck_view(&self) -> DeckView {
+        match self.mode {
+            Mode::Keys => DeckView::Keys,
+            Mode::Pad => DeckView::Pad,
+        }
+    }
+
+    /// Records the viewport size and recomputes the full-screen deck.
+    pub fn set_size(&mut self, width: f32, height: f32) {
+        self.width = width;
+        self.height = height;
+        self.refresh_deck();
+    }
+
+    pub fn refresh_deck(&mut self) {
+        if !self.full || self.width <= 0.0 || self.height <= 0.0 {
+            self.deck = None;
+            return;
+        }
+        let view = self.deck_view();
+        let stale = match &self.deck {
+            Some(d) => d.view != view || (d.width - self.width).abs() > 0.5 || (d.height - self.height).abs() > 0.5,
+            None => true,
+        };
+        if stale {
+            self.deck = Some(deck_layout(self.width, self.height, view));
+        }
     }
 
     pub fn ensure_layout(&mut self, width: f32) {
         let layer = self.state.layer();
-        let width_changed = (self.keys_width - width).abs() > 0.5;
-        let layer_changed = self.keys_layer != Some(layer);
-        if !width_changed && !layer_changed && !self.keys.is_empty() {
+        let unchanged = (self.keys_width - width).abs() <= 0.5
+            && (self.keys_height - self.height).abs() <= 0.5
+            && self.keys_layer == Some(layer)
+            && self.keys_mode == Some(self.mode);
+        if unchanged && (!self.keys.is_empty() || self.full) {
             return;
         }
-        let row_height = (self.config.height - self.config.candidate_bar_height) / 4.0;
-        self.keys = place(layer, width, self.config.candidate_bar_height, row_height);
+        if self.full {
+            self.refresh_deck();
+            let keys_rect = self.deck.as_ref().and_then(|d| d.keys);
+            self.keys = match keys_rect {
+                Some(r) => place(layer, width, r.y, r.h / 4.0),
+                None => Vec::new(),
+            };
+        } else {
+            let height = if self.height > 0.0 { self.height } else { self.config.height };
+            let bar_h = self.config.candidate_bar_height;
+            self.keys = place(layer, width, bar_h, (height - bar_h) / 4.0);
+        }
         self.keys_layer = Some(layer);
         self.keys_width = width;
+        self.keys_height = self.height;
+        self.keys_mode = Some(self.mode);
     }
 
     fn recent_touch(&self) -> bool {
@@ -198,6 +294,16 @@ impl Keyboard {
         }
         if !matches!(phase, RawTouchPhase::Motion) {
             log::debug!("touch {id} {phase:?} {x:.0},{y:.0} mode {:?}", self.mode);
+        }
+        if self.full {
+            match phase {
+                RawTouchPhase::Down => self.deck_down(id, x, y, cx),
+                RawTouchPhase::Motion => self.deck_motion(id, x, y, cx),
+                RawTouchPhase::Up => self.deck_up(id, cx),
+                RawTouchPhase::Cancel => self.deck_cancel(cx),
+            }
+            cx.notify();
+            return;
         }
         if self.mode == Mode::Pad {
             match phase {
@@ -233,8 +339,8 @@ impl Keyboard {
         self.touch(MOUSE_ID, RawTouchPhase::Up, 0.0, 0.0, cx);
     }
 
-    fn on_down(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Self>) {
-        if y < self.config.candidate_bar_height {
+    pub(crate) fn on_down(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Self>) {
+        if !self.full && y < self.config.candidate_bar_height {
             if toggle_rect(self.width, self.config.candidate_bar_height).contains(x, y) {
                 self.set_mode(Mode::Pad, cx);
                 return;
@@ -267,12 +373,12 @@ impl Keyboard {
         }
     }
 
-    fn on_motion(&mut self, id: i64, x: f32, y: f32, _cx: &mut Context<Self>) {
+    pub(crate) fn on_motion(&mut self, id: i64, x: f32, y: f32, _cx: &mut Context<Self>) {
         if !self.fingers.contains_key(&id) {
             return;
         }
         self.ensure_layout(self.width);
-        let new_idx = if y < self.config.candidate_bar_height {
+        let new_idx = if !self.full && y < self.config.candidate_bar_height {
             None
         } else {
             hit_test(&self.keys, x, y)
@@ -294,14 +400,14 @@ impl Keyboard {
         }
     }
 
-    fn on_up(&mut self, id: i64, _cx: &mut Context<Self>) {
+    pub(crate) fn on_up(&mut self, id: i64, _cx: &mut Context<Self>) {
         self.repeaters.remove(&id);
         if let Some(Some(i)) = self.fingers.remove(&id) {
             self.lit.remove(&i);
         }
     }
 
-    fn on_cancel(&mut self, _cx: &mut Context<Self>) {
+    pub(crate) fn on_cancel(&mut self, _cx: &mut Context<Self>) {
         self.fingers.clear();
         self.lit.clear();
         self.repeaters.clear();
@@ -320,7 +426,7 @@ impl Keyboard {
         self.handle_outputs(outputs, cx);
     }
 
-    fn handle_outputs(&mut self, outputs: Vec<Output>, cx: &mut Context<Self>) {
+    pub(crate) fn handle_outputs(&mut self, outputs: Vec<Output>, cx: &mut Context<Self>) {
         let mut batch: Vec<Output> = Vec::new();
         for out in outputs {
             let mut do_push = true;
@@ -357,12 +463,24 @@ impl Keyboard {
     }
 
     fn handle_candidate_tap(&mut self, x: f32, y: f32) {
+        let bar_h = self.config.candidate_bar_height;
+        let area = lowerdeck_core::layout::Rect {
+            x: 0.0,
+            y: 0.0,
+            w: self.width - toggle_rect(self.width, bar_h).w,
+            h: bar_h,
+        };
+        self.handle_candidate_tap_in(area, x, y);
+    }
+
+    pub(crate) fn handle_candidate_tap_in(&mut self, area: lowerdeck_core::layout::Rect, x: f32, y: f32) {
         let Some(kp) = &self.kimpanel else {
             return;
         };
+        let (x, y) = (x - area.x, y - area.y);
         let items = layout_bar(
-            self.width - toggle_rect(self.width, self.config.candidate_bar_height).w,
-            self.config.candidate_bar_height,
+            area.w,
+            area.h,
             self.candidates.preedit_visible && !self.candidates.preedit.is_empty(),
             self.candidates.candidates.len(),
             self.candidates.has_prev,

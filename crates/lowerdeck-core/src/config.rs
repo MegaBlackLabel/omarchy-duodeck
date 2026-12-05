@@ -30,13 +30,17 @@ pub struct Config {
     pub tap_slop: f32,
     pub tap_drag: bool,
     pub tap_drag_ms: u64,
+    pub full_font_scale: f32,
+    pub main_output: String,
+    pub terminal: String,
+    pub menu_command: String,
 }
 
 impl Default for Config {
     fn default() -> Self {
         Self {
             output: "DP-1".to_string(),
-            height: 300.0,
+            height: 0.0,
             candidate_bar_height: 40.0,
             font_family: "JetBrainsMono Nerd Font".to_string(),
             font_size: 16.0,
@@ -56,6 +60,10 @@ impl Default for Config {
             tap_slop: 8.0,
             tap_drag: true,
             tap_drag_ms: 250,
+            full_font_scale: 1.4,
+            main_output: "DSI-1".to_string(),
+            terminal: "xdg-terminal-exec".to_string(),
+            menu_command: "omarchy-menu".to_string(),
         }
     }
 }
@@ -111,7 +119,7 @@ mod tests {
         let config = Config::default();
 
         assert_eq!(config.output, "DP-1");
-        assert_eq!(config.height, 300.0);
+        assert_eq!(config.height, 0.0);
         assert_eq!(config.candidate_bar_height, 40.0);
         assert_eq!(config.font_family, "JetBrainsMono Nerd Font");
         assert_eq!(config.font_size, 16.0);

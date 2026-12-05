@@ -59,7 +59,18 @@ impl Keyboard {
         self.lit.clear();
         self.repeaters.clear();
 
+        if self.hold_drag {
+            self.hold_drag = false;
+            self.emit_pointer(vec![PointerOut::Button {
+                button: lowerdeck_core::trackpad::Button::Left,
+                pressed: false,
+            }]);
+        }
+
         self.mode = mode;
+        self.refresh_deck();
+        let width = self.width;
+        self.ensure_layout(width);
         log::info!("lowerdeck: mode {:?}", mode);
         cx.notify();
     }

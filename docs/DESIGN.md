@@ -110,6 +110,47 @@
 5. 入力方式はローマ字のみでOK？ フリック/かな配列は要る？
 6. ビルド環境: zx01でクロスビルドしていい？（zx01の変更は都度確認）
 
+## 12. フルスクリーン配置（Omarchy Pocket 準拠） / Full-screen arrangement
+
+**参照のみ・コード/アセット不使用。** Omarchy Pocket はライセンス未設定なので、公開ドキュメント（omapocket.org の docs・Duo Lite ページ、`docs/omarchy-pocket.md`、`docs/interaction.md`）と、そのサイトのスクリーンショット（Duo Lite 下画面 1280×960 のキーボード表示、RG DS Plus 下画面 1024×768 のパッド表示、どちらも 4:3）から、配置と挙動だけを読み取って作り直した。比率は 4:3 画面の幅 W・高さ H に対する割合。
+
+### 調べて分かったこと
+- 下画面は常に全面を使う。**上端のファンクション行**（高さ ≈ 0.083H）＋**本体**の2段。キーボード表示とパッド表示の2つのレイアウトを、**右下寄りの丸いキーボードボタン**（ゲームパッドなら SELECT）で切り替える。行そのものにレイアウト切替キーはない。
+- **キーボード表示**：
+  - ファンクション行：左から Omarchy ロゴ（メニュー）、Esc、それからフォーカス先が一押しで欲しいキー（ターミナルなら Tab ^C ^D ^L ^R）。
+  - キー4段（y ≈ 0.115H〜0.66H、1段 ≈ 0.137H）：qwertyuiop / asdfghjkl+⌫ / ⇧ zxcvbnm ⏎ / 123 EN Ctrl Alt Space . ← ↑ ↓ →。
+  - キーの下にトラックパッド（x ≈ 0.145〜0.853W、y ≈ 0.68〜0.98H）。下端に薄いヒント行。
+  - 左右の余白に丸ボタン4つ（直径 ≈ 0.135H）。左はマイク／Hold（✥）、右はキーボード／Close（✕）。
+- **パッド表示**：
+  - キーが畳まれる。ファンクション行は ロゴ、Esc、ワークスペース 1〜5（現在のものをハイライト）、tile/scroll のレイアウトバッジ、右端にバーのパネル（display、link、bluetooth、wifi、volume、battery）。
+  - トラックパッドは x ≈ 0.12〜0.88W、y ≈ 0.10〜0.85H まで広がる。
+  - 丸ボタンは同じ並び（直径 ≈ 0.115H）で、トラックパッドが伸びても位置は変わらない。
+  - 下中央にピン留めアプリのタイル（terminal、bot、+）。
+- **挙動**：
+  - キーは指が触れたフレームで光り、触れた位置のキーを打つ。離すのは待たない。⌫と矢印は 0.4 秒後にリピート、1回の押下で最大40回。Shift はワンショット、2回で固定。
+  - パッドは相対移動＋加速（速さに応じて 1.1〜3.2 倍）。タップでクリック、2本指でスクロール（内容が指に付いてくる）。Hold を押してドラッグ。Close はフォーカス中のウィンドウを閉じる。
+  - 変換候補はキーの上端に沿って出る。
+
+### lowerdeck での実装
+- `height = 0`（デフォルト）でフルスクリーン：4辺アンカー、exclusive zone −1、出力サイズいっぱい（DP-1 では 800×600）。`height > 0` を指定すると従来の下端パネル（コンパクト）になり、上バーの Pad/Keys ボタンで切り替える。
+- ジオメトリは `lowerdeck-core::deck`（純関数＋テスト）で、上記の比率をそのまま使う。
+- 文字サイズはフルスクリーンで `full-font-scale`（1.4）倍：キー 22px、2文字以上のラベル 17px。太さは設定値（600）。
+- 配色は abdxdev 系の既存テーマ（key_fill / key_toggled / accent）。
+- ファンクション行の配線：
+  - ロゴは `menu-command`（`omarchy-menu`）。
+  - Esc、Tab、^C ^D ^L ^R は仮想キーボード。
+  - 1〜5 は `hyprctl dispatch 'hl.dsp.focus({ workspace = "N" })'`。メインモニタ（`main-output` = DSI-1）がワークスペース 1〜10 を持つので、番号Nはそのまま ID N。ハイライトは socket2 のイベントを受けて `hyprctl monitors` で更新する。
+  - tile は `omarchy-hyprland-workspace-layout-toggle`。
+- 丸ボタン：Hold は左ボタンを押しっぱなしにするトグル。Close は `hl.dsp.window.close()`。キーボードは表示切替。
+- タイル：terminal は `terminal`（`xdg-terminal-exec`）。
+- **変換中**（Mozc の preedit や候補があるとき）は、ファンクション行を候補バーに一時的に置き換える。
+- トラックパッドは両方の表示で有効。
+- **スタブ**（配置だけ）：マイク、bot、+、display/link/bluetooth/wifi/volume/battery のパネル。押すとログを出すだけ。
+- **Pocket との違い**：
+  - L/M/R の画面ボタンはフルスクリーンでは置かない（Pocket にもない）。右クリックは2本指タップ、中クリックは3本指タップ、ドラッグは Hold かタップ＆ドラッグ。コンパクト表示には L/M/R ボタンがある。
+  - ファンクション行の中身はフォーカス先に関係なく固定（ターミナル用のセット）。
+  - ピンチ、長押しプレビュー、フォーカスに応じたレイアウトの自動切替は未実装。
+
 ## 出典
 - wvkbd https://github.com/jjsullivan5196/wvkbd
 - Omarchy Pocket https://github.com/pocket-nexus/omarchy-pocket , https://omapocket.org/docs/ , docs/retroid-pocket-duo-lite.md

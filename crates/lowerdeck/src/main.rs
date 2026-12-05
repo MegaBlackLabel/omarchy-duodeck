@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 mod candidates;
+mod deck_input;
+mod deck_view;
+mod hypr;
 mod keyboard;
 mod pad;
 mod pad_view;
@@ -76,7 +79,21 @@ fn main() {
         } else {
             800.0
         };
-        let height = config.height;
+        let full = config.height <= 0.0;
+        let display_height = f32::from(selected.bounds().size.height);
+        let height = if full {
+            if display_height > 0.0 { display_height } else { 600.0 }
+        } else {
+            config.height
+        };
+        // Full screen: all four edges (the patched gpui asks for size 0 on
+        // doubly-anchored axes, so the compositor sizes it to the output) and
+        // exclusive zone -1, so other surfaces' zones don't shrink it.
+        let (anchor, exclusive_zone) = if full {
+            (Anchor::LEFT | Anchor::RIGHT | Anchor::TOP | Anchor::BOTTOM, px(-1.))
+        } else {
+            (Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM, px(height))
+        };
 
         cx.open_window(
             WindowOptions {
@@ -90,8 +107,8 @@ fn main() {
                 kind: WindowKind::LayerShell(LayerShellOptions {
                     namespace: "lowerdeck".to_string(),
                     layer: Layer::Overlay,
-                    anchor: Anchor::LEFT | Anchor::RIGHT | Anchor::BOTTOM,
-                    exclusive_zone: Some(px(height)),
+                    anchor,
+                    exclusive_zone: Some(exclusive_zone),
                     keyboard_interactivity: KeyboardInteractivity::None,
                     ..Default::default()
                 }),
