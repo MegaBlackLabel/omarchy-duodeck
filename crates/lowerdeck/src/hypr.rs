@@ -108,6 +108,47 @@ pub fn parse_monitors(text: &str, monitor: &str) -> Option<i64> {
     None
 }
 
+/// Keeps `cursor:hide_on_touch` off at runtime: sets it now and again after
+/// every Hyprland config reload (`configreloaded>>` on socket2). Hyprland
+/// marks every touch as the last input and hides the cursor until the next
+/// pointer motion, so driving the pointer from the touch screen flickers it;
+/// a reload (Omarchy rewrites toggle files under ~/.local/state that the
+/// config sources) silently restores the default. Nothing is written to disk.
+pub fn spawn_cursor_keeper() {
+    let apply = || {
+        spawn_cmd(
+            "hyprctl",
+            &["eval", "hl.config({ cursor = { hide_on_touch = false } })"],
+        )
+    };
+    let (Ok(xdg), Ok(sig)) = (
+        std::env::var("XDG_RUNTIME_DIR"),
+        std::env::var("HYPRLAND_INSTANCE_SIGNATURE"),
+    ) else {
+        log::warn!("Hyprland env missing; cursor keeper disabled");
+        return;
+    };
+    apply();
+    let sock_path = format!("{}/hypr/{}/.socket2.sock", xdg, sig);
+    let _ = thread::Builder::new()
+        .name("lowerdeck-cursor".into())
+        .spawn(move || loop {
+            if let Ok(stream) = UnixStream::connect(&sock_path) {
+                for line in BufReader::new(stream).lines() {
+                    match line {
+                        Ok(l) if l.starts_with("configreloaded") => {
+                            log::info!("lowerdeck: config reloaded; hide_on_touch off again");
+                            apply();
+                        }
+                        Ok(_) => {}
+                        Err(_) => break,
+                    }
+                }
+            }
+            thread::sleep(Duration::from_secs(2));
+        });
+}
+
 /// Waits for a child on a short-lived thread so it doesn't stay a zombie.
 fn reap(mut child: std::process::Child) {
     let _ = thread::Builder::new()

@@ -10,7 +10,7 @@ use log::{debug, warn};
 use wayland_client::{
     globals::{registry_queue_init, GlobalListContents},
     protocol::{wl_pointer, wl_registry, wl_seat},
-    Connection, Dispatch, QueueHandle,
+    Connection, Dispatch, Proxy, QueueHandle,
 };
 use wayland_protocols_wlr::virtual_pointer::v1::client::{
     zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1,
@@ -151,6 +151,24 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                             }
                             if dx != 0.0 {
                                 vp.axis(time, wl_pointer::Axis::HorizontalScroll, dx);
+                            }
+                            vp.frame();
+                        }
+                        PointerOut::ScrollDiscrete { dx, dy } => {
+                            debug!("vp: scroll discrete dx={dx} dy={dy}");
+                            vp.axis_source(wl_pointer::AxisSource::Wheel);
+                            for (axis, steps) in [
+                                (wl_pointer::Axis::VerticalScroll, dy),
+                                (wl_pointer::Axis::HorizontalScroll, dx),
+                            ] {
+                                if steps != 0 {
+                                    let value = 15.0 * steps as f64;
+                                    if vp.version() >= 2 {
+                                        vp.axis_discrete(time, axis, value, steps);
+                                    } else {
+                                        vp.axis(time, axis, value);
+                                    }
+                                }
                             }
                             vp.frame();
                         }

@@ -180,6 +180,10 @@ impl Keyboard {
             k._tasks.push(cand_task);
         }
 
+        if k.config.keep_cursor_visible {
+            crate::hypr::spawn_cursor_keeper();
+        }
+
         // Hyprland workspace watcher (full-screen deck's workspace buttons).
         if k.full {
             let (ws_tx, ws_rx) = async_channel::unbounded::<Option<i64>>();

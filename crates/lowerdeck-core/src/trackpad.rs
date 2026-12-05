@@ -27,6 +27,8 @@ pub enum PointerOut {
     Button { button: Button, pressed: bool },
     Scroll { dx: f64, dy: f64 },
     ScrollStop,
+    /// Wheel-style steps from a three-finger swipe; dy > 0 = scroll down, dx > 0 = right.
+    ScrollDiscrete { dx: i32, dy: i32 },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -39,6 +41,8 @@ pub struct PadConfig {
     pub tap_slop: f32,
     pub tap_drag: bool,
     pub tap_drag_ms: u64,
+    /// Finger travel (px, mean of the fingers) per wheel step of a three-finger swipe.
+    pub swipe_step: f32,
 }
 
 impl Default for PadConfig {
@@ -52,6 +56,7 @@ impl Default for PadConfig {
             tap_slop: 8.0,
             tap_drag: true,
             tap_drag_ms: 250,
+            swipe_step: 30.0,
         }
     }
 }
@@ -67,6 +72,7 @@ impl PadConfig {
             tap_slop: c.tap_slop,
             tap_drag: c.tap_drag,
             tap_drag_ms: c.tap_drag_ms,
+            swipe_step: c.swipe_step,
         }
     }
 }
@@ -95,6 +101,8 @@ pub struct Gesture {
     scrolling: bool,
     scroll_travel_x: f32,
     scroll_travel_y: f32,
+    swipe_acc_x: f32,
+    swipe_acc_y: f32,
     drag: bool,
     drag_id: Option<i64>,
     drag_button_held: bool,
@@ -114,6 +122,8 @@ impl Gesture {
             scrolling: false,
             scroll_travel_x: 0.0,
             scroll_travel_y: 0.0,
+            swipe_acc_x: 0.0,
+            swipe_acc_y: 0.0,
             drag: false,
             drag_id: None,
             drag_button_held: false,
@@ -135,6 +145,8 @@ impl Gesture {
         self.scrolling = false;
         self.scroll_travel_x = 0.0;
         self.scroll_travel_y = 0.0;
+        self.swipe_acc_x = 0.0;
+        self.swipe_acc_y = 0.0;
         self.drag = false;
         self.drag_id = None;
         self.drag_button_held = false;
@@ -157,6 +169,10 @@ impl Gesture {
             self.scrolling = false;
             self.scroll_travel_x = 0.0;
             self.scroll_travel_y = 0.0;
+            self.swipe_acc_x = 0.0;
+            self.swipe_acc_y = 0.0;
+        self.swipe_acc_x = 0.0;
+        self.swipe_acc_y = 0.0;
             self.drag = false;
             self.drag_id = None;
             self.drag_button_held = false;
@@ -262,7 +278,28 @@ impl Gesture {
                 }
             }
 
-            if self.scrolling {
+            if self.scrolling && self.max_fingers >= 3 {
+                // Three-finger swipe: wheel steps along the dominant axis.
+                self.swipe_acc_x += mean_x;
+                self.swipe_acc_y += mean_y;
+                let step = self.cfg.swipe_step.max(1.0);
+                let sign = if self.cfg.natural_scroll { -1.0 } else { 1.0 };
+                if self.swipe_acc_y.abs() >= self.swipe_acc_x.abs() {
+                    let n = (self.swipe_acc_y / step).trunc();
+                    if n != 0.0 {
+                        self.swipe_acc_y -= n * step;
+                        self.swipe_acc_x = 0.0;
+                        out.push(PointerOut::ScrollDiscrete { dx: 0, dy: (n * sign) as i32 });
+                    }
+                } else {
+                    let n = (self.swipe_acc_x / step).trunc();
+                    if n != 0.0 {
+                        self.swipe_acc_x -= n * step;
+                        self.swipe_acc_y = 0.0;
+                        out.push(PointerOut::ScrollDiscrete { dx: (n * sign) as i32, dy: 0 });
+                    }
+                }
+            } else if self.scrolling {
                 let (out_dx, out_dy) = if self.cfg.natural_scroll {
                     (-mean_x * self.cfg.scroll_speed, -mean_y * self.cfg.scroll_speed)
                 } else {
@@ -350,7 +387,9 @@ impl Gesture {
             if self.drag_happened {
                 // no click
             } else if self.multi {
-                if self.scrolling {
+                if self.scrolling && self.max_fingers >= 3 {
+                    // discrete swipe: nothing to stop
+                } else if self.scrolling {
                     out.push(PointerOut::ScrollStop);
                 } else if duration <= self.cfg.tap_ms {
                     if self.max_fingers == 2 {
@@ -922,5 +961,73 @@ mod tests {
 
         assert_eq!(hit_button(&layout, 30.0, 270.0), Some(PadButton::Left));
         assert_eq!(hit_button(&layout, 400.0, 100.0), None);
+    }
+
+    fn three_down(g: &mut Gesture, y: f32, t: u64) {
+        g.down(1, 100.0, y, t);
+        g.down(2, 150.0, y, t);
+        g.down(3, 200.0, y, t);
+    }
+
+    #[test]
+    fn three_finger_swipe_up_scrolls_in_wheel_steps() {
+        let mut g = Gesture::new(PadConfig::default());
+        three_down(&mut g, 300.0, 0);
+        let mut out = Vec::new();
+        for i in 1..=10 {
+            let y = 300.0 - 10.0 * i as f32;
+            for id in 1..=3 {
+                out.extend(g.motion(id, 50.0 * id as f32 + 50.0, y, i * 16));
+            }
+        }
+        out.extend(g.up(1, 200));
+        out.extend(g.up(2, 200));
+        out.extend(g.up(3, 200));
+        let steps: i32 = out
+            .iter()
+            .map(|o| match o {
+                PointerOut::ScrollDiscrete { dx, dy } => {
+                    assert_eq!(*dx, 0);
+                    *dy
+                }
+                PointerOut::Motion { .. } | PointerOut::Scroll { .. } => panic!("unexpected {o:?}"),
+                PointerOut::Button { .. } => panic!("no click after a swipe"),
+                PointerOut::ScrollStop => panic!("no stop for a swipe"),
+            })
+            .sum();
+        // 100 px of travel, minus the part before the slop, at 30 px a step;
+        // natural scrolling: fingers up -> content down -> dy > 0.
+        assert!(steps >= 2 && steps <= 3, "steps {steps}");
+    }
+
+    #[test]
+    fn three_finger_swipe_left_is_horizontal() {
+        let mut cfg = PadConfig::default();
+        cfg.natural_scroll = false;
+        let mut g = Gesture::new(cfg);
+        three_down(&mut g, 300.0, 0);
+        let mut dxs = 0;
+        for i in 1..=8 {
+            let dx = -12.0 * i as f32;
+            for id in 1..=3 {
+                for o in g.motion(id, 50.0 * id as f32 + 50.0 + dx, 300.0, i * 16) {
+                    if let PointerOut::ScrollDiscrete { dx, dy } = o {
+                        assert_eq!(dy, 0);
+                        dxs += dx;
+                    }
+                }
+            }
+        }
+        assert!(dxs <= -2, "dx steps {dxs}");
+    }
+
+    #[test]
+    fn three_finger_tap_still_middle_clicks() {
+        let mut g = Gesture::new(PadConfig::default());
+        three_down(&mut g, 300.0, 0);
+        g.up(1, 60);
+        g.up(2, 60);
+        let out = g.up(3, 60);
+        assert!(out.contains(&PointerOut::Button { button: Button::Middle, pressed: true }));
     }
 }
