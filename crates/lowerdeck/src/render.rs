@@ -51,6 +51,28 @@ impl Render for crate::keyboard::Keyboard {
         self.ensure_layout(width);
         self.width = width;
 
+        if self.mode == crate::keyboard::Mode::Pad {
+            let root = div()
+                .relative()
+                .size_full()
+                .bg(rgba(self.theme.panel_bg.to_u32_rgba()))
+                .child(crate::pad_view::pad_body(self, width))
+                .child(crate::pad_view::toggle_button(self, width));
+            return root
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, _w, cx| {
+                        this.mouse_down(f32::from(ev.position.x), f32::from(ev.position.y), cx)
+                    }),
+                )
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(|this, _ev: &MouseUpEvent, _w, cx| {
+                        this.mouse_up(cx);
+                    }),
+                );
+        }
+
         let cfg = &self.config;
         let theme = &self.theme;
         let bar_h = cfg.candidate_bar_height;
@@ -60,8 +82,9 @@ impl Render for crate::keyboard::Keyboard {
             || cand.preedit_visible
             || !cand.candidates.is_empty();
 
+        let toggle_w = crate::pad::toggle_rect(width, bar_h).w;
         let bar_items = crate::candidates::layout_bar(
-            width,
+            width - toggle_w,
             bar_h,
             cand.preedit_visible && !cand.preedit.is_empty(),
             cand.candidates.len(),
@@ -73,7 +96,7 @@ impl Render for crate::keyboard::Keyboard {
             .absolute()
             .left(px(0.))
             .top(px(0.))
-            .w(px(width))
+            .w(px(width - toggle_w))
             .h(px(bar_h))
             .relative();
 
@@ -149,7 +172,8 @@ impl Render for crate::keyboard::Keyboard {
             .relative()
             .size_full()
             .bg(rgba(theme.panel_bg.to_u32_rgba()))
-            .child(bar);
+            .child(bar)
+            .child(crate::pad_view::toggle_button(self, width));
 
         let shift_active = !matches!(self.state.shift(), ShiftState::Off);
         let inset = cfg.gap / 2.0;

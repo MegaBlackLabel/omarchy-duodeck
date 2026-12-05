@@ -1,0 +1,926 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use crate::config::Config;
+use crate::layout::Rect;
+use std::collections::HashMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Button {
+    Left,
+    Right,
+    Middle,
+}
+
+impl Button {
+    pub fn code(self) -> u32 {
+        match self {
+            Button::Left => 0x110,
+            Button::Right => 0x111,
+            Button::Middle => 0x112,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PointerOut {
+    Motion { dx: f64, dy: f64 },
+    Button { button: Button, pressed: bool },
+    Scroll { dx: f64, dy: f64 },
+    ScrollStop,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PadConfig {
+    pub sensitivity: f32,
+    pub acceleration: f32,
+    pub scroll_speed: f32,
+    pub natural_scroll: bool,
+    pub tap_ms: u64,
+    pub tap_slop: f32,
+    pub tap_drag: bool,
+    pub tap_drag_ms: u64,
+}
+
+impl Default for PadConfig {
+    fn default() -> Self {
+        Self {
+            sensitivity: 1.0,
+            acceleration: 1.0,
+            scroll_speed: 1.0,
+            natural_scroll: true,
+            tap_ms: 200,
+            tap_slop: 8.0,
+            tap_drag: true,
+            tap_drag_ms: 250,
+        }
+    }
+}
+
+impl PadConfig {
+    pub fn from_config(c: &Config) -> Self {
+        Self {
+            sensitivity: c.pad_sensitivity,
+            acceleration: c.pad_acceleration,
+            scroll_speed: c.scroll_speed,
+            natural_scroll: c.natural_scroll,
+            tap_ms: c.tap_ms,
+            tap_slop: c.tap_slop,
+            tap_drag: c.tap_drag,
+            tap_drag_ms: c.tap_drag_ms,
+        }
+    }
+}
+
+pub fn gain(cfg: &PadConfig, speed_px_per_ms: f32) -> f32 {
+    let t = ((speed_px_per_ms - 0.05) / 0.95).clamp(0.0, 1.0);
+    cfg.sensitivity * (1.1 + cfg.acceleration * 2.1 * t)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Finger {
+    start_x: f32,
+    start_y: f32,
+    last_x: f32,
+    last_y: f32,
+    last_t: u64,
+}
+
+pub struct Gesture {
+    cfg: PadConfig,
+    fingers: HashMap<i64, Finger>,
+    gesture_start: u64,
+    max_fingers: usize,
+    moved: bool,
+    multi: bool,
+    scrolling: bool,
+    scroll_travel_x: f32,
+    scroll_travel_y: f32,
+    drag: bool,
+    drag_id: Option<i64>,
+    drag_button_held: bool,
+    drag_happened: bool,
+    last_tap_up: Option<u64>,
+}
+
+impl Gesture {
+    pub fn new(cfg: PadConfig) -> Self {
+        Self {
+            cfg,
+            fingers: HashMap::new(),
+            gesture_start: 0,
+            max_fingers: 0,
+            moved: false,
+            multi: false,
+            scrolling: false,
+            scroll_travel_x: 0.0,
+            scroll_travel_y: 0.0,
+            drag: false,
+            drag_id: None,
+            drag_button_held: false,
+            drag_happened: false,
+            last_tap_up: None,
+        }
+    }
+
+    pub fn set_config(&mut self, cfg: PadConfig) {
+        self.cfg = cfg;
+    }
+
+    fn reset_gesture(&mut self) {
+        self.fingers.clear();
+        self.gesture_start = 0;
+        self.max_fingers = 0;
+        self.moved = false;
+        self.multi = false;
+        self.scrolling = false;
+        self.scroll_travel_x = 0.0;
+        self.scroll_travel_y = 0.0;
+        self.drag = false;
+        self.drag_id = None;
+        self.drag_button_held = false;
+        self.drag_happened = false;
+    }
+
+    pub fn down(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
+        if self.fingers.contains_key(&id) {
+            return self.motion(id, x, y, t_ms);
+        }
+
+        let mut out = Vec::new();
+        let is_new_gesture = self.fingers.is_empty();
+
+        if is_new_gesture {
+            self.gesture_start = t_ms;
+            self.max_fingers = 0;
+            self.moved = false;
+            self.multi = false;
+            self.scrolling = false;
+            self.scroll_travel_x = 0.0;
+            self.scroll_travel_y = 0.0;
+            self.drag = false;
+            self.drag_id = None;
+            self.drag_button_held = false;
+            self.drag_happened = false;
+
+            if let Some(lt) = self.last_tap_up.take() {
+                if self.cfg.tap_drag && t_ms >= lt && t_ms - lt <= self.cfg.tap_drag_ms {
+                    self.drag = true;
+                    self.drag_id = Some(id);
+                    self.drag_button_held = true;
+                    self.drag_happened = true;
+                    out.push(PointerOut::Button {
+                        button: Button::Left,
+                        pressed: true,
+                    });
+                }
+            }
+        }
+
+        self.fingers.insert(
+            id,
+            Finger {
+                start_x: x,
+                start_y: y,
+                last_x: x,
+                last_y: y,
+                last_t: t_ms,
+            },
+        );
+
+        if self.fingers.len() > self.max_fingers {
+            self.max_fingers = self.fingers.len();
+        }
+
+        if !self.drag && !self.drag_happened && self.fingers.len() >= 2 {
+            self.multi = true;
+        }
+
+        out
+    }
+
+    pub fn motion(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
+        let Some(f) = self.fingers.get(&id).copied() else {
+            return Vec::new();
+        };
+
+        let mut out = Vec::new();
+
+        if self.drag {
+            if Some(id) != self.drag_id {
+                if let Some(fp) = self.fingers.get_mut(&id) {
+                    fp.last_x = x;
+                    fp.last_y = y;
+                    fp.last_t = t_ms;
+                }
+                return out;
+            }
+
+            let dx = x - f.last_x;
+            let dy = y - f.last_y;
+            let dt = t_ms.saturating_sub(f.last_t).max(1) as f32;
+            let speed = (dx * dx + dy * dy).sqrt() / dt;
+            let g = gain(&self.cfg, speed);
+            out.push(PointerOut::Motion {
+                dx: (dx * g) as f64,
+                dy: (dy * g) as f64,
+            });
+
+            if let Some(fp) = self.fingers.get_mut(&id) {
+                fp.last_x = x;
+                fp.last_y = y;
+                fp.last_t = t_ms;
+            }
+            return out;
+        }
+
+        if self.drag_happened {
+            if let Some(fp) = self.fingers.get_mut(&id) {
+                fp.last_x = x;
+                fp.last_y = y;
+                fp.last_t = t_ms;
+            }
+            return out;
+        }
+
+        if self.multi {
+            let dx = x - f.last_x;
+            let dy = y - f.last_y;
+            let n = self.fingers.len() as f32;
+            let mean_x = dx / n;
+            let mean_y = dy / n;
+
+            self.scroll_travel_x += mean_x;
+            self.scroll_travel_y += mean_y;
+
+            if !self.scrolling {
+                let len = (self.scroll_travel_x * self.scroll_travel_x
+                    + self.scroll_travel_y * self.scroll_travel_y)
+                    .sqrt();
+                if len > self.cfg.tap_slop {
+                    self.scrolling = true;
+                    self.moved = true;
+                }
+            }
+
+            if self.scrolling {
+                let (out_dx, out_dy) = if self.cfg.natural_scroll {
+                    (-mean_x * self.cfg.scroll_speed, -mean_y * self.cfg.scroll_speed)
+                } else {
+                    (mean_x * self.cfg.scroll_speed, mean_y * self.cfg.scroll_speed)
+                };
+                out.push(PointerOut::Scroll {
+                    dx: out_dx as f64,
+                    dy: out_dy as f64,
+                });
+            }
+
+            if let Some(fp) = self.fingers.get_mut(&id) {
+                fp.last_x = x;
+                fp.last_y = y;
+                fp.last_t = t_ms;
+            }
+            return out;
+        }
+
+        // Single-finger pointer motion.
+        let dx = x - f.last_x;
+        let dy = y - f.last_y;
+        let dt = t_ms.saturating_sub(f.last_t).max(1) as f32;
+
+        if let Some(fp) = self.fingers.get_mut(&id) {
+            fp.last_x = x;
+            fp.last_y = y;
+            fp.last_t = t_ms;
+        }
+
+        if !self.moved {
+            let dist_x = x - f.start_x;
+            let dist_y = y - f.start_y;
+            let dist = (dist_x * dist_x + dist_y * dist_y).sqrt();
+            if dist > self.cfg.tap_slop {
+                self.moved = true;
+            } else {
+                return out;
+            }
+        }
+
+        if self.moved {
+            let speed = (dx * dx + dy * dy).sqrt() / dt;
+            let g = gain(&self.cfg, speed);
+            out.push(PointerOut::Motion {
+                dx: (dx * g) as f64,
+                dy: (dy * g) as f64,
+            });
+        }
+
+        out
+    }
+
+    pub fn up(&mut self, id: i64, t_ms: u64) -> Vec<PointerOut> {
+        if self.fingers.remove(&id).is_none() {
+            return Vec::new();
+        }
+
+        let mut out = Vec::new();
+
+        if self.drag {
+            if Some(id) == self.drag_id {
+                self.drag_button_held = false;
+                self.drag = false;
+                self.drag_id = None;
+                out.push(PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false,
+                });
+                if self.fingers.is_empty() {
+                    self.reset_gesture();
+                }
+                return out;
+            } else {
+                if self.fingers.is_empty() {
+                    self.reset_gesture();
+                }
+                return out;
+            }
+        }
+
+        if self.fingers.is_empty() {
+            let duration = t_ms.saturating_sub(self.gesture_start);
+
+            if self.drag_happened {
+                // no click
+            } else if self.multi {
+                if self.scrolling {
+                    out.push(PointerOut::ScrollStop);
+                } else if duration <= self.cfg.tap_ms {
+                    if self.max_fingers == 2 {
+                        out.push(PointerOut::Button {
+                            button: Button::Right,
+                            pressed: true,
+                        });
+                        out.push(PointerOut::Button {
+                            button: Button::Right,
+                            pressed: false,
+                        });
+                    } else if self.max_fingers >= 3 {
+                        out.push(PointerOut::Button {
+                            button: Button::Middle,
+                            pressed: true,
+                        });
+                        out.push(PointerOut::Button {
+                            button: Button::Middle,
+                            pressed: false,
+                        });
+                    }
+                }
+            } else {
+                if self.max_fingers == 1 && !self.moved && duration <= self.cfg.tap_ms {
+                    out.push(PointerOut::Button {
+                        button: Button::Left,
+                        pressed: true,
+                    });
+                    out.push(PointerOut::Button {
+                        button: Button::Left,
+                        pressed: false,
+                    });
+                    if self.cfg.tap_drag {
+                        self.last_tap_up = Some(t_ms);
+                    }
+                }
+            }
+
+            self.reset_gesture();
+        }
+
+        out
+    }
+
+    pub fn cancel(&mut self) -> Vec<PointerOut> {
+        let mut out = Vec::new();
+        if self.drag_button_held {
+            out.push(PointerOut::Button {
+                button: Button::Left,
+                pressed: false,
+            });
+        }
+        self.fingers.clear();
+        self.reset_gesture();
+        self.last_tap_up = None;
+        out
+    }
+
+    pub fn active(&self) -> bool {
+        !self.fingers.is_empty()
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PadButton {
+    Left,
+    Middle,
+    Right,
+    Keyboard,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PadLayout {
+    pub surface: Rect,
+    pub buttons: Vec<(PadButton, Rect)>,
+}
+
+pub fn pad_layout(width: f32, height: f32, bar_h: f32) -> PadLayout {
+    let row_h = ((height - bar_h) / 3.0).min(64.0);
+    let surface = Rect {
+        x: 0.0,
+        y: bar_h,
+        w: width,
+        h: height - bar_h - row_h,
+    };
+
+    let y = height - row_h;
+    let x_mid = width * 38.0 / 100.0;
+    let x_right = width * 54.0 / 100.0;
+    let x_kb = width * 90.0 / 100.0;
+
+    let buttons = vec![
+        (
+            PadButton::Left,
+            Rect {
+                x: 0.0,
+                y,
+                w: x_mid,
+                h: row_h,
+            },
+        ),
+        (
+            PadButton::Middle,
+            Rect {
+                x: x_mid,
+                y,
+                w: x_right - x_mid,
+                h: row_h,
+            },
+        ),
+        (
+            PadButton::Right,
+            Rect {
+                x: x_right,
+                y,
+                w: x_kb - x_right,
+                h: row_h,
+            },
+        ),
+        (
+            PadButton::Keyboard,
+            Rect {
+                x: x_kb,
+                y,
+                w: width - x_kb,
+                h: row_h,
+            },
+        ),
+    ];
+
+    PadLayout { surface, buttons }
+}
+
+pub fn hit_button(layout: &PadLayout, x: f32, y: f32) -> Option<PadButton> {
+    for (btn, rect) in &layout.buttons {
+        if rect.contains(x, y) {
+            return Some(*btn);
+        }
+    }
+    None
+}
+
+impl PadButton {
+    pub fn button(self) -> Option<Button> {
+        match self {
+            PadButton::Left => Some(Button::Left),
+            PadButton::Middle => Some(Button::Middle),
+            PadButton::Right => Some(Button::Right),
+            PadButton::Keyboard => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            PadButton::Left => "L",
+            PadButton::Middle => "M",
+            PadButton::Right => "R",
+            PadButton::Keyboard => "⌨",
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cfg_accel0() -> PadConfig {
+        PadConfig {
+            acceleration: 0.0,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn gain_range() {
+        let cfg = PadConfig {
+            acceleration: 1.0,
+            ..Default::default()
+        };
+        assert!((gain(&cfg, 0.0) - 1.1).abs() < 1e-6);
+        assert!((gain(&cfg, 1.0) - 3.2).abs() < 1e-6);
+        assert!((gain(&cfg, 5.0) - 3.2).abs() < 1e-6);
+
+        let cfg0 = PadConfig {
+            acceleration: 0.0,
+            ..Default::default()
+        };
+        assert!((gain(&cfg0, 0.5) - 1.1).abs() < 1e-6);
+
+        let cfg2 = PadConfig {
+            acceleration: 0.0,
+            sensitivity: 2.0,
+            ..Default::default()
+        };
+        assert!((gain(&cfg2, 0.5) - 2.2).abs() < 1e-6);
+    }
+
+    #[test]
+    fn tap_is_left_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.up(1, 50);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn slow_press_is_not_a_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.up(1, 201);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn move_beyond_slop_moves_pointer_and_no_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 0.0, 0.0, 0).is_empty());
+        assert!(g.motion(1, 3.0, 0.0, 10).is_empty());
+
+        let out = g.motion(1, 20.0, 0.0, 20);
+        assert_eq!(out.len(), 1);
+        match &out[0] {
+            PointerOut::Motion { dx, dy } => {
+                assert!(*dx > 0.0);
+                assert!(dy.abs() < 1e-9);
+            }
+            _ => panic!("expected motion"),
+        }
+
+        assert!(g.up(1, 30).is_empty());
+    }
+
+    #[test]
+    fn motion_uses_gain() {
+        let mut g = Gesture::new(cfg_accel0());
+        assert!(g.down(1, 0.0, 0.0, 0).is_empty());
+        let _ = g.motion(1, 20.0, 0.0, 10);
+        let out = g.motion(1, 30.0, 5.0, 20);
+        assert_eq!(out.len(), 1);
+        match out[0] {
+            PointerOut::Motion { dx, dy } => {
+                assert!((dx - 11.0).abs() < 1e-4);
+                assert!((dy - 5.5).abs() < 1e-4);
+            }
+            _ => panic!("expected motion"),
+        }
+    }
+
+    #[test]
+    fn two_finger_tap_is_right_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.down(2, 20.0, 20.0, 10).is_empty());
+        assert!(g.up(1, 60).is_empty());
+        let out = g.up(2, 100);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn three_finger_tap_is_middle_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.down(2, 20.0, 20.0, 10).is_empty());
+        assert!(g.down(3, 30.0, 30.0, 20).is_empty());
+        assert!(g.up(1, 80).is_empty());
+        assert!(g.up(2, 90).is_empty());
+        let out = g.up(3, 100);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Middle,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Middle,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn two_finger_drag_scrolls_natural() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 200.0, 10).is_empty());
+
+        let mut events = Vec::new();
+        for i in 0..3 {
+            let t = 20 + i * 10;
+            events.extend(g.motion(1, 100.0, 90.0 - (i as f32) * 10.0, t));
+            events.extend(g.motion(2, 200.0, 190.0 - (i as f32) * 10.0, t + 1));
+        }
+
+        let mut total_dy = 0.0;
+        for e in &events {
+            match e {
+                PointerOut::Scroll { dy, .. } => total_dy += dy,
+                PointerOut::Motion { .. } => panic!("unexpected motion"),
+                _ => {}
+            }
+        }
+        assert!(total_dy > 0.0, "total_dy = {}", total_dy);
+
+        assert!(g.up(1, 100).is_empty());
+        let out = g.up(2, 110);
+        assert_eq!(out, vec![PointerOut::ScrollStop]);
+    }
+
+    #[test]
+    fn scroll_not_natural_inverts_sign() {
+        let mut cfg = PadConfig::default();
+        cfg.natural_scroll = false;
+        let mut g = Gesture::new(cfg);
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 200.0, 10).is_empty());
+
+        let mut events = Vec::new();
+        for i in 0..3 {
+            let t = 20 + i * 10;
+            events.extend(g.motion(1, 100.0, 90.0 - (i as f32) * 10.0, t));
+            events.extend(g.motion(2, 200.0, 190.0 - (i as f32) * 10.0, t + 1));
+        }
+
+        let mut total_dy = 0.0;
+        for e in &events {
+            match e {
+                PointerOut::Scroll { dy, .. } => total_dy += dy,
+                PointerOut::Motion { .. } => panic!("unexpected motion"),
+                _ => {}
+            }
+        }
+        assert!(total_dy < 0.0, "total_dy = {}", total_dy);
+    }
+
+    #[test]
+    fn tap_then_drag() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.up(1, 50);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+
+        let out = g.down(1, 10.0, 10.0, 60);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true
+            }]
+        );
+
+        let out = g.motion(1, 20.0, 10.0, 70);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], PointerOut::Motion { .. }));
+
+        let out = g.up(1, 80);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: false
+            }]
+        );
+    }
+
+    #[test]
+    fn tap_drag_disabled() {
+        let mut cfg = PadConfig::default();
+        cfg.tap_drag = false;
+        let mut g = Gesture::new(cfg);
+
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.up(1, 50);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+
+        let out = g.down(1, 10.0, 10.0, 60);
+        assert!(out.is_empty());
+
+        let out = g.up(1, 80);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn late_second_down_is_not_drag() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        assert!(g.up(1, 50).len() == 2);
+
+        let out = g.down(1, 10.0, 10.0, 301);
+        assert!(out.is_empty());
+
+        let out = g.up(1, 350);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn double_tap_is_two_clicks_then_third_is_plain() {
+        let mut g = Gesture::new(PadConfig::default());
+
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.up(1, 50);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+
+        let out = g.down(1, 10.0, 10.0, 60);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true
+            }]
+        );
+        let out = g.up(1, 70);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: false
+            }]
+        );
+
+        let out = g.down(1, 10.0, 10.0, 80);
+        assert!(out.is_empty());
+        let out = g.up(1, 90);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn cancel_releases_drag() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let _ = g.up(1, 50);
+        let out = g.down(1, 10.0, 10.0, 60);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true
+            }]
+        );
+
+        let out = g.cancel();
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: false
+            }]
+        );
+        assert!(!g.active());
+    }
+
+    #[test]
+    fn unknown_id_ignored() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.motion(99, 1.0, 1.0, 10).is_empty());
+        assert!(g.up(99, 20).is_empty());
+    }
+
+    #[test]
+    fn layout_buttons() {
+        let layout = pad_layout(800.0, 300.0, 40.0);
+        assert!((layout.surface.h - 196.0).abs() < 1e-4);
+
+        let kb = layout
+            .buttons
+            .iter()
+            .find(|(b, _)| *b == PadButton::Keyboard)
+            .unwrap()
+            .1;
+        assert!((kb.x - 720.0).abs() < 1e-4);
+        assert!((kb.w - 80.0).abs() < 1e-4);
+
+        assert_eq!(hit_button(&layout, 30.0, 270.0), Some(PadButton::Left));
+        assert_eq!(hit_button(&layout, 400.0, 100.0), None);
+    }
+}

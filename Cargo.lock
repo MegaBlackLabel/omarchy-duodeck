@@ -2827,6 +2827,7 @@ dependencies = [
  "memfd",
  "wayland-client",
  "wayland-protocols-misc",
+ "wayland-protocols-wlr",
  "xkbcommon",
 ]
 

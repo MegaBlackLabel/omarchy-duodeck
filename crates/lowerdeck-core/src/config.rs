@@ -22,6 +22,14 @@ pub struct Config {
     pub repeat_interval_ms: u64,
     pub repeat_max: u32,
     pub kimpanel: bool,
+    pub pad_sensitivity: f32,
+    pub pad_acceleration: f32,
+    pub scroll_speed: f32,
+    pub natural_scroll: bool,
+    pub tap_ms: u64,
+    pub tap_slop: f32,
+    pub tap_drag: bool,
+    pub tap_drag_ms: u64,
 }
 
 impl Default for Config {
@@ -40,6 +48,14 @@ impl Default for Config {
             repeat_interval_ms: 66,
             repeat_max: 40,
             kimpanel: true,
+            pad_sensitivity: 1.0,
+            pad_acceleration: 1.0,
+            scroll_speed: 1.0,
+            natural_scroll: true,
+            tap_ms: 200,
+            tap_slop: 8.0,
+            tap_drag: true,
+            tap_drag_ms: 250,
         }
     }
 }

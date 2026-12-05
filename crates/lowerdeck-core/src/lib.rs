@@ -7,3 +7,4 @@ pub mod state;
 pub mod repeat;
 pub mod theme;
 pub mod config;
+pub mod trackpad;

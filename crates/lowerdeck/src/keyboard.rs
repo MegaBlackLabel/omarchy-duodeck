@@ -15,9 +15,17 @@ use lowerdeck_core::repeat::Repeater;
 use lowerdeck_core::state::{KeyboardState, Output};
 use lowerdeck_core::theme::Theme;
 use lowerdeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
-use lowerdeck_vk::VirtualKeyboard;
+use lowerdeck_core::trackpad::{Gesture, PadButton, PadConfig};
+use lowerdeck_vk::{VirtualKeyboard, VirtualPointer};
 
 use crate::candidates::{hit, layout_bar, BarKind};
+use crate::pad::{toggle_rect, PadTarget};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Keys,
+    Pad,
+}
 
 /// Finger id used for the pointer (desktop testing).
 const MOUSE_ID: i64 = -1000;
@@ -42,6 +50,11 @@ pub struct Keyboard {
     /// Last raw touch; GPUI also turns touch taps into synthetic mouse
     /// clicks, which must not press a key a second time.
     pub last_touch_at: Option<Instant>,
+    pub mode: Mode,
+    pub vp: Option<VirtualPointer>,
+    pub gesture: Gesture,
+    pub pad_fingers: HashMap<i64, PadTarget>,
+    pub pad_held: HashSet<PadButton>,
     _tasks: Vec<Task<()>>,
 }
 
@@ -60,6 +73,15 @@ impl Keyboard {
                 None
             }
         };
+
+        let vp = match VirtualPointer::spawn() {
+            Ok(v) => Some(v),
+            Err(e) => {
+                log::warn!("virtual pointer spawn failed: {e}");
+                None
+            }
+        };
+        let gesture = Gesture::new(PadConfig::from_config(&config));
 
         let mut kimpanel: Option<Kimpanel> = None;
         let mut cand_rx: Option<async_channel::Receiver<CandidateState>> = None;
@@ -95,6 +117,11 @@ impl Keyboard {
             start: Instant::now(),
             width: 0.0,
             last_touch_at: None,
+            mode: Mode::Keys,
+            vp,
+            gesture,
+            pad_fingers: HashMap::new(),
+            pad_held: HashSet::new(),
             _tasks: Vec::new(),
         };
 
@@ -154,7 +181,7 @@ impl Keyboard {
             .unwrap_or(false)
     }
 
-    fn now_ms(&self) -> u64 {
+    pub(crate) fn now_ms(&self) -> u64 {
         Instant::now().duration_since(self.start).as_millis() as u64
     }
 
@@ -169,6 +196,19 @@ impl Keyboard {
         if id != MOUSE_ID {
             self.last_touch_at = Some(Instant::now());
         }
+        if !matches!(phase, RawTouchPhase::Motion) {
+            log::debug!("touch {id} {phase:?} {x:.0},{y:.0} mode {:?}", self.mode);
+        }
+        if self.mode == Mode::Pad {
+            match phase {
+                RawTouchPhase::Down => self.pad_down(id, x, y, cx),
+                RawTouchPhase::Motion => self.pad_motion(id, x, y, cx),
+                RawTouchPhase::Up => self.pad_up(id, cx),
+                RawTouchPhase::Cancel => self.pad_cancel(cx),
+            }
+            cx.notify();
+            return;
+        }
         match phase {
             RawTouchPhase::Down => self.on_down(id, x, y, cx),
             RawTouchPhase::Motion => self.on_motion(id, x, y, cx),
@@ -179,6 +219,7 @@ impl Keyboard {
     }
 
     pub fn mouse_down(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        log::debug!("mouse down {x:.0},{y:.0} recent_touch {}", self.recent_touch());
         if self.recent_touch() {
             return;
         }
@@ -186,7 +227,7 @@ impl Keyboard {
     }
 
     pub fn mouse_up(&mut self, cx: &mut Context<Self>) {
-        if !self.fingers.contains_key(&MOUSE_ID) {
+        if !self.fingers.contains_key(&MOUSE_ID) && !self.pad_fingers.contains_key(&MOUSE_ID) {
             return;
         }
         self.touch(MOUSE_ID, RawTouchPhase::Up, 0.0, 0.0, cx);
@@ -194,6 +235,10 @@ impl Keyboard {
 
     fn on_down(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Self>) {
         if y < self.config.candidate_bar_height {
+            if toggle_rect(self.width, self.config.candidate_bar_height).contains(x, y) {
+                self.set_mode(Mode::Pad, cx);
+                return;
+            }
             self.handle_candidate_tap(x, y);
             return;
         }
@@ -223,6 +268,9 @@ impl Keyboard {
     }
 
     fn on_motion(&mut self, id: i64, x: f32, y: f32, _cx: &mut Context<Self>) {
+        if !self.fingers.contains_key(&id) {
+            return;
+        }
         self.ensure_layout(self.width);
         let new_idx = if y < self.config.candidate_bar_height {
             None
@@ -313,7 +361,7 @@ impl Keyboard {
             return;
         };
         let items = layout_bar(
-            self.width,
+            self.width - toggle_rect(self.width, self.config.candidate_bar_height).w,
             self.config.candidate_bar_height,
             self.candidates.preedit_visible && !self.candidates.preedit.is_empty(),
             self.candidates.candidates.len(),

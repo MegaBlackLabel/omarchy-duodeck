@@ -16,6 +16,16 @@
 - Touch (injected ft5x06 events on DP-1) → virtual keyboard → fcitx5 → alacritty: `q p` / Shift+`a` → `A` / `z m` / `x` + Backspace (0x7f) / Enter all correct.
 - fcitx5 5.1.25 + Mozc: あ key toggles Mozc; `nihongo` + Space → fcitx5 sends `SetLookupTable` to lowerdeck's kimpanel; tapping a candidate sends `SelectCandidate`; Enter commits **日本語**.
 
+## トラックパッドモード / Trackpad mode (2026-12-05 16:00 JST)
+Behaviour modelled on Omarchy Pocket's pad as described in its docs (no code used): relative, accelerated pointer; tap = click; two fingers scroll with the content following the fingers.
+- Toggle: the `Pad` / `Keys` button at the right end of the top bar (both modes), or the keyboard button at the bottom right of the pad.
+- Output: `zwlr_virtual_pointer_v1` on its own Wayland connection (`lowerdeck-vk::pointer`).
+- Gestures (`lowerdeck-core::trackpad`, 16 unit tests): one-finger move after an 8 px slop with gain `sensitivity × (1.1 … 3.2)` by finger speed; tap ≤ 200 ms = left click; two-finger tap = right click; three-finger tap = middle; two-finger drag = finger-source scroll + axis_stop at the lift; tap then touch again within 250 ms = drag (left held) — a quick double tap is a double click.
+- Buttons: Left / Middle / Right (held while the finger is on them, so hold Left + drag with another finger works) and ⌨ back to keys.
+- Config keys: `pad-sensitivity` (1.0), `pad-acceleration` (1.0), `scroll-speed` (1.0), `natural-scroll` (true), `tap-ms` (200), `tap-slop` (8), `tap-drag` (true), `tap-drag-ms` (250).
+- On the Duo (injected ft5x06 events, alacritty with SGR mouse reporting on DSI-1): pointer moves (`hyprctl cursorpos`, e.g. 100 px slow → 106 px, 300 px fast → 630 px), tap → button 0 press/release, two-finger tap → button 2, two-finger drag up/down → 8 wheel-down / wheel-up reports, double tap → two clicks, tap-drag → press at col 11 / release at col 33, Left/Middle/Right buttons → 0/1/2.
+- **Cursor flicker with real fingers:** Hyprland 0.57 sets "last input was touch" on every touch down/move/up and clears it on every pointer motion (virtual pointer included); with `cursor:hide_on_touch = true` (the default) the cursor is hidden and shown alternately while a finger drives the pad. Fix: `cursor:hide_on_touch = false` (see the report); nothing on the client side can stop the compositor from seeing the touches.
+
 ## 未検証 / Still untested
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
@@ -25,7 +35,7 @@
 - Hide key / SIGUSR show-hide / auto show via input-method not implemented (Hide is a stub).
 - Theme hot-reload (inotify) not implemented; restart to pick up a theme change.
 - Repeat task ticks every 16 ms while a repeat key is held (fine, but could be timer-exact).
-- Long-press preview popup, swipe, trackpad/gamepad modes: not started.
+- Long-press preview popup, swipe, gamepad mode: not started. Trackpad: no fling/kinetic scroll of our own (clients get axis_stop for theirs), no ghost-contact filter for a second finger, no auto switch by focus.
 - No kana layout; romaji only (Mozc converts).
 - With kimpanel active, fcitx5's own candidate popup (top screen) is suppressed by design; set `kimpanel = false` in config to get the popup instead.
 

@@ -1,6 +1,9 @@
 
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+pub mod pointer;
+pub use pointer::VirtualPointer;
+
 use std::io::Write;
 use std::os::fd::AsFd;
 use std::sync::mpsc::{self, Receiver, Sender};
