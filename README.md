@@ -46,7 +46,10 @@ touch (DP-1) ─▶ lowerdeck (GPUI layer-shell window, no keyboard focus)
 # toolchain: Rust 1.100 (see rust-toolchain.toml)
 cargo test -p lowerdeck-core          # pure logic, runs anywhere
 cargo build --release -p lowerdeck    # GPUI app (needs wayland/xkbcommon/fontconfig/vulkan dev libs)
-# cross build for the Duo (aarch64): see docs/STATUS.md
+# cross build for the Duo (aarch64), Debian host:
+#   apt install gcc-aarch64-linux-gnu libxkbcommon-dev:arm64 libwayland-dev:arm64 libfontconfig-dev:arm64 libfreetype-dev:arm64 ...
+#   PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig \
+#   cargo build --release -p lowerdeck --target aarch64-unknown-linux-gnu
 ```
 
 ## License
