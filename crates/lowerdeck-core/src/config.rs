@@ -1,0 +1,151 @@
+
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use serde::Deserialize;
+use std::env;
+use std::fs;
+use std::path::PathBuf;
+
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(default, rename_all = "kebab-case")]
+pub struct Config {
+    pub output: String,
+    pub height: f32,
+    pub candidate_bar_height: f32,
+    pub font_family: String,
+    pub font_size: f32,
+    pub small_font_size: f32,
+    pub font_weight: u16,
+    pub gap: f32,
+    pub corner_radius: f32,
+    pub repeat_delay_ms: u64,
+    pub repeat_interval_ms: u64,
+    pub repeat_max: u32,
+    pub kimpanel: bool,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            output: "DP-1".to_string(),
+            height: 300.0,
+            candidate_bar_height: 40.0,
+            font_family: "JetBrainsMono Nerd Font".to_string(),
+            font_size: 16.0,
+            small_font_size: 12.0,
+            font_weight: 600,
+            gap: 5.0,
+            corner_radius: 6.0,
+            repeat_delay_ms: 400,
+            repeat_interval_ms: 66,
+            repeat_max: 40,
+            kimpanel: true,
+        }
+    }
+}
+
+pub fn config_path() -> PathBuf {
+    if let Some(xdg_config_home) = env::var_os("XDG_CONFIG_HOME") {
+        if !xdg_config_home.as_os_str().is_empty() {
+            let mut path = PathBuf::from(xdg_config_home);
+            path.push("omarchy-lowerdeck");
+            path.push("config.toml");
+            return path;
+        }
+    }
+
+    let mut path = env::var_os("HOME")
+        .map(PathBuf::from)
+        .unwrap_or_default();
+    path.push(".config");
+    path.push("omarchy-lowerdeck");
+    path.push("config.toml");
+    path
+}
+
+pub fn parse(text: &str) -> Result<Config, String> {
+    toml::from_str(text).map_err(|error| error.to_string())
+}
+
+pub fn load() -> Config {
+    let path = config_path();
+
+    match fs::read_to_string(&path) {
+        Ok(text) => match parse(&text) {
+            Ok(config) => config,
+            Err(error) => {
+                eprintln!(
+                    "lowerdeck: failed to parse config {}: {}",
+                    path.display(),
+                    error
+                );
+                Config::default()
+            }
+        },
+        Err(_) => Config::default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_config_has_expected_values() {
+        let config = Config::default();
+
+        assert_eq!(config.output, "DP-1");
+        assert_eq!(config.height, 300.0);
+        assert_eq!(config.candidate_bar_height, 40.0);
+        assert_eq!(config.font_family, "JetBrainsMono Nerd Font");
+        assert_eq!(config.font_size, 16.0);
+        assert_eq!(config.small_font_size, 12.0);
+        assert_eq!(config.font_weight, 600);
+        assert_eq!(config.gap, 5.0);
+        assert_eq!(config.corner_radius, 6.0);
+        assert_eq!(config.repeat_delay_ms, 400);
+        assert_eq!(config.repeat_interval_ms, 66);
+        assert_eq!(config.repeat_max, 40);
+        assert!(config.kimpanel);
+    }
+
+    #[test]
+    fn empty_string_gives_default() {
+        assert_eq!(parse("").unwrap(), Config::default());
+    }
+
+    #[test]
+    fn partial_override_of_output_and_height_works() {
+        let text = r#"
+            output = "HDMI-A-1"
+            height = 420.0
+        "#;
+
+        let config = parse(text).unwrap();
+        let mut expected = Config::default();
+        expected.output = "HDMI-A-1".to_string();
+        expected.height = 420.0;
+
+        assert_eq!(config, expected);
+    }
+
+    #[test]
+    fn kebab_case_fields_are_accepted() {
+        let text = r#"
+            candidate-bar-height = 55.0
+            repeat-max = 10
+            kimpanel = false
+        "#;
+
+        let config = parse(text).unwrap();
+        assert_eq!(config.candidate_bar_height, 55.0);
+        assert_eq!(config.repeat_max, 10);
+        assert!(!config.kimpanel);
+    }
+
+    #[test]
+    fn invalid_toml_is_an_error() {
+        assert!(parse("height = \"not a number\"").is_err());
+        assert!(parse("not = [valid").is_err());
+    }
+}
