@@ -3,7 +3,7 @@
 
 use std::env;
 use std::fs;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rgba {
@@ -266,16 +266,60 @@ pub fn theme_dir() -> PathBuf {
     path
 }
 
-pub fn load_theme() -> Theme {
-    let directory = theme_dir();
-
+pub fn load_theme_from(directory: &Path) -> Theme {
     let colors_text = fs::read_to_string(directory.join("colors.toml")).unwrap_or_default();
     let shell_text = fs::read_to_string(directory.join("shell.toml")).unwrap_or_default();
 
-    let palette = parse_colors_toml(&colors_text);
-    let alphas = parse_shell_toml_alphas(&shell_text);
+    theme_from_text(&colors_text, &shell_text)
+}
+
+fn theme_from_text(colors_text: &str, shell_text: &str) -> Theme {
+    let palette = parse_colors_toml(colors_text);
+    let alphas = parse_shell_toml_alphas(shell_text);
 
     Theme::from_palette(&palette, &alphas)
+}
+
+/// Reloads the theme only when `colors.toml` or `shell.toml` changed.
+/// The first `poll` after construction is quiet: the app loaded the theme
+/// itself, so a poll has nothing new to report.
+pub struct ThemeWatcher {
+    directory: PathBuf,
+    colors: String,
+    shell: String,
+}
+
+impl ThemeWatcher {
+    pub fn new(directory: PathBuf) -> Self {
+        let (colors, shell) = Self::read(&directory);
+        Self {
+            directory,
+            colors,
+            shell,
+        }
+    }
+
+    pub fn poll(&mut self) -> Option<Theme> {
+        let (colors, shell) = Self::read(&self.directory);
+        if colors == self.colors && shell == self.shell {
+            return None;
+        }
+
+        self.colors = colors;
+        self.shell = shell;
+        Some(theme_from_text(&self.colors, &self.shell))
+    }
+
+    fn read(directory: &Path) -> (String, String) {
+        (
+            fs::read_to_string(directory.join("colors.toml")).unwrap_or_default(),
+            fs::read_to_string(directory.join("shell.toml")).unwrap_or_default(),
+        )
+    }
+}
+
+pub fn load_theme() -> Theme {
+    load_theme_from(&theme_dir())
 }
 
 #[cfg(test)]
@@ -420,6 +464,103 @@ mod tests {
             parse_shell_toml_alphas("not = [valid"),
             Alphas::default()
         );
+    }
+
+    fn temp_theme_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "lowerdeck-theme-{}-{}",
+            name,
+            std::process::id()
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn watcher_stays_quiet_until_the_files_change() {
+        let dir = temp_theme_dir("quiet");
+        fs::write(dir.join("colors.toml"), "accent = \"#ff0000\"\n").unwrap();
+        let mut watcher = ThemeWatcher::new(dir.clone());
+
+        assert_eq!(watcher.poll(), None);
+        assert_eq!(watcher.poll(), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watcher_reloads_after_a_colors_change() {
+        let dir = temp_theme_dir("colors");
+        fs::write(dir.join("colors.toml"), "accent = \"#ff0000\"\n").unwrap();
+        let mut watcher = ThemeWatcher::new(dir.clone());
+        assert_eq!(watcher.poll(), None);
+
+        fs::write(dir.join("colors.toml"), "accent = \"#00ff00\"\n").unwrap();
+        let theme = watcher.poll().expect("theme change");
+        assert_eq!(theme.accent, Rgba::parse_hex("#00ff00").unwrap());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watcher_reloads_after_a_shell_alpha_change() {
+        let dir = temp_theme_dir("shell");
+        fs::write(dir.join("colors.toml"), "foreground = \"#ffffff\"\n").unwrap();
+        let mut watcher = ThemeWatcher::new(dir.clone());
+        assert_eq!(watcher.poll(), None);
+
+        fs::write(
+            dir.join("shell.toml"),
+            "[style]\nnormal-fill-alpha = 0.5\n",
+        )
+        .unwrap();
+        let theme = watcher.poll().expect("theme change");
+        assert_eq!(theme.key_fill.a, 128);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watcher_reports_each_change_once() {
+        let dir = temp_theme_dir("once");
+        let mut watcher = ThemeWatcher::new(dir.clone());
+
+        fs::write(dir.join("colors.toml"), "accent = \"#123456\"\n").unwrap();
+        assert!(watcher.poll().is_some());
+        assert_eq!(watcher.poll(), None);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn watcher_notices_theme_files_appearing() {
+        let dir = temp_theme_dir("appear");
+        let mut watcher = ThemeWatcher::new(dir.clone());
+        assert_eq!(watcher.poll(), None);
+
+        fs::write(dir.join("colors.toml"), "accent = \"#abcdef\"\n").unwrap();
+        let theme = watcher.poll().expect("theme change");
+        assert_eq!(theme.accent, Rgba::parse_hex("#abcdef").unwrap());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn load_theme_from_reads_the_given_directory() {
+        let dir = temp_theme_dir("load");
+        fs::write(dir.join("colors.toml"), "accent = \"#112233\"\n").unwrap();
+        fs::write(
+            dir.join("shell.toml"),
+            "[style]\npressed-fill-alpha = 0.75\n",
+        )
+        .unwrap();
+
+        let theme = load_theme_from(&dir);
+        assert_eq!(theme.accent, Rgba::parse_hex("#112233").unwrap());
+        assert_eq!(theme.key_fill_pressed.a, 191);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

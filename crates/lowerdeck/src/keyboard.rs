@@ -13,7 +13,7 @@ use lowerdeck_core::config::Config;
 use lowerdeck_core::layout::{hit_test, place, Layer, PlacedKey};
 use lowerdeck_core::repeat::Repeater;
 use lowerdeck_core::state::{KeyboardState, Output};
-use lowerdeck_core::theme::Theme;
+use lowerdeck_core::theme::{Theme, ThemeWatcher};
 use lowerdeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
 use lowerdeck_core::deck::{deck_layout, DeckLayout, DeckView};
 use lowerdeck_core::trackpad::{Gesture, PadButton, PadConfig};
@@ -67,6 +67,7 @@ pub struct Keyboard {
     pub font_scale: f32,
     keys_height: f32,
     keys_mode: Option<Mode>,
+    theme_watcher: ThemeWatcher,
     _tasks: Vec<Task<()>>,
 }
 
@@ -147,6 +148,7 @@ impl Keyboard {
             font_scale,
             keys_height: 0.0,
             keys_mode: None,
+            theme_watcher: ThemeWatcher::new(lowerdeck_core::theme::theme_dir()),
             _tasks: Vec::new(),
         };
 
@@ -187,6 +189,29 @@ impl Keyboard {
         if k.config.keep_cursor_visible {
             crate::hypr::spawn_cursor_keeper();
         }
+
+        // Theme hot reload: Omarchy rewrites the active theme's colors.toml /
+        // shell.toml when the theme or its alphas change. Poll the two small
+        // files and repaint without a restart.
+        let theme_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(1000))
+                .await;
+            let reloaded = this
+                .update(cx, |this, cx| match this.theme_watcher.poll() {
+                    Some(theme) => {
+                        this.theme = theme;
+                        cx.notify();
+                        true
+                    }
+                    None => false,
+                })
+                .unwrap_or(false);
+            if reloaded {
+                log::info!("lowerdeck: theme reloaded");
+            }
+        });
+        k._tasks.push(theme_task);
 
         // When an Omarchy panel maps a dismiss twin above us, remake our
         // layer surface so we sit on top and keep receiving wl_touch.

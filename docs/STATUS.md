@@ -121,6 +121,15 @@ Not done; no packages installed.
 - 原因: `duo-pin-dsi1` が DP-1 タッチで移った focus を DSI-1 に戻すとき、Hyprland 0.57.2 の `hl.dsp.focus({ monitor = ... })` がポインタをモニタ中央へワープしていた（実測: 400,200 → DP-1 中央 400,975 → DSI-1 中央 600,350）。Omarchy 既定は `cursor:warp_on_change_workspace = 1`、`warp_on_monitor_change = -1`（前者に追従）。`warp_on_monitor_change = 0` はこの focus 経路では無効。`cursor:no_warps = true` なら focusmonitor でもワープしない。
 - 修正: ユーザー Hypr の `duo-dsi1-menus.lua` で `hl.config({ cursor = { no_warps = true } })`。lowerdeck の cursor keeper も reload 時に同じ設定を掛け直す。メニューは DSI-1 のまま。
 - 検証 2026-12-06 02:04 JST Asia/Tokyo（uinput `lowerdeck-vtouch` を DP-1 に live map）: パッドで 250,180 → 563,180、再タッチ後 595,180（中央へ戻らず）。そのあとメニューは DSI-1。restack は同じ pid で dismiss の上。仮想デバイスは削除済み。バックアップ `~/.config/hypr/{hyprland.lua,duo-dsi1-menus.lua}.bak-nowarp` と `~/.local/bin/lowerdeck.bak-nowarp`。バイナリ sha256 `01cb348776f2b3005f806b1bdcd10f77d26ad107967ac50aaaf2c1f40946b28f`。
+## テーマのホットリロード / Theme hot reload (2026-12-06 JST)
+- `lowerdeck-core::theme::ThemeWatcher` が `~/.local/state/omarchy/current/theme/{colors.toml,shell.toml}` を1秒ごとに読み、内容が変わったときだけ `Theme` を返す（mtime ではなく内容比較なので、同一秒内の書き換えも拾う）。
+- アプリ側は `Keyboard::new` で watcher を回すタスクを1本持つだけ。変化時は `theme` を差し替えて `cx.notify()`、レイアウト再計算なし。
+- 起動直後の最初の poll は何も返さない（起動時に読んだテーマを二重適用しない）。
+- `load_theme_from(dir)` を追加し、`load_theme()` は `theme_dir()` 経由で同じコードを通る。
+- テスト6本追加（未変更で無反応 / colors 変更 / shell alpha 変更 / 1変更1通知 / ファイル出現 / 明示ディレクトリ読み込み）。core は 93 tests pass。
+- デプロイ 2026-12-06 23:12 JST（sha256 `3a741ebb9c3469c3f1e98ee340da1cc8b31f450fbdaf783eb73b673e69980bf3`、前バイナリは `~/.local/bin/lowerdeck.bak-pre-theme` = `01cb3487…`）。Duo 上で native ビルド（rustup 1.100.0, `cargo build --release` 19m48s）。
+- 実機検証 2026-12-06 23:12–23:14 JST: `colors.toml` の `accent` 変更→復元で2回、`omarchy-theme-set tokyo-night`→`catppuccin` で2回、同じ pid 70389 のまま `lowerdeck: theme reloaded` を計4回記録（`~/lowerdeck.log`）。レイヤーは1枚、`NRestarts=0`、ERROR/WARN なし（既知の portal.Settings WARN を除く）。テーマファイルは `accent = "#89b4fa"` に復元済み。
+
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
@@ -129,7 +138,6 @@ Not done; no packages installed.
 
 ## 既知の課題 / Known gaps
 - Hide key / SIGUSR show-hide / auto show via input-method not implemented (Hide is a stub).
-- Theme hot-reload (inotify) not implemented; restart to pick up a theme change.
 - Repeat task ticks every 16 ms while a repeat key is held (fine, but could be timer-exact).
 - Long-press preview popup, swipe, gamepad mode: not started. Trackpad: no fling/kinetic scroll of our own (clients get axis_stop for theirs), no ghost-contact filter for a second finger, no auto switch by focus.
 - No kana layout; romaji only (Mozc converts).
@@ -159,6 +167,6 @@ Not done; no packages installed.
 ## 次のステップ / Next steps
 1. On-device bring-up (GPU backend, touch, output) and fix what breaks.
 2. Replace wvkbd in `duo-osk.sh` once it works.
-3. Hide/show (signals + input-method activate), theme hot reload, long-press preview.
+3. Hide/show (signals + input-method activate), long-press preview.
 4. Japanese end-to-end with fcitx5 + Mozc; tune the candidate bar.
 5. PKGBUILD / fold into omarchy-duolite image.
