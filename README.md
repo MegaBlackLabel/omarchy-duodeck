@@ -42,14 +42,18 @@ touch (DP-1) ─▶ duodeck (GPUI layer-shell window, no keyboard focus)
 
 ## Build
 
+Built on the Ubuntu dev host (zx01), cross-compiled for the Duo.
+
 ```sh
-# toolchain: Rust 1.100 (see rust-toolchain.toml)
-cargo test -p duodeck-core          # pure logic, runs anywhere
-cargo build --release -p duodeck    # GPUI app (needs wayland/xkbcommon/fontconfig/vulkan dev libs)
-# cross build for the Duo (aarch64), Debian host:
-#   apt install gcc-aarch64-linux-gnu libxkbcommon-dev:arm64 libwayland-dev:arm64 libfontconfig-dev:arm64 libfreetype-dev:arm64 ...
-#   PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig \
-#   cargo build --release -p duodeck --target aarch64-unknown-linux-gnu
+# zx01: build-essential, pkg-config, gcc-aarch64-linux-gnu,
+# arm64 multiarch wayland/xkbcommon/fontconfig/freetype/X11/drm/gbm/egl/gl/vulkan dev libs,
+# rustup 1.100 (rust-toolchain.toml) with the aarch64-unknown-linux-gnu target.
+cargo test -p duodeck-core          # pure logic, native
+unset RUSTUP_TOOLCHAIN              # if an older toolchain is exported
+export PKG_CONFIG_ALLOW_CROSS=1
+export PKG_CONFIG_LIBDIR=/usr/lib/aarch64-linux-gnu/pkgconfig:/usr/share/pkgconfig
+cargo build --release --target aarch64-unknown-linux-gnu -p duodeck
+# -> target/aarch64-unknown-linux-gnu/release/duodeck
 ```
 
 ## Credits

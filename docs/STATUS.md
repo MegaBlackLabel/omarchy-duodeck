@@ -98,7 +98,7 @@ Not done; no packages installed.
 - Deployed 2026-12-06 00:40 JST Asia/Tokyo (sha256 `4845d77f782cdce546052c274d266522ff78a769c0619f96096b3f09e7651665`; previous binary kept as `~/.local/bin/duodeck.bak-pre-tapdrag`). Injected ft5x06 checks: a pad tap with the cursor on a DSI-1 bar icon (1100,20) opened `omarchy-keyboard-panel`; a quick re-touch and move kept the panel open (dismiss layer was present on DP-1 but did not close it) and moved the pointer (1100,20 → 1184,20); a double tap is two left clicks at the same cell; tap + hold (~200 ms) + move still drags (press and release at different cells). duodeck left running.
 
 ## パネルがすぐ閉じる件 / Dismiss layer stacking (2026-12-06 01:07 JST Asia/Tokyo)
-- れいなさんの実機では、パネルを開いたあと下画面で動かそうとすると閉じていた。以前の evdev 注入は dismiss が載る前に 2 回目のタッチを送っていたので、コンポジタ経路の再現になっていなかった。
+- 開発者の実機では、パネルを開いたあと下画面で動かそうとすると閉じていた。以前の evdev 注入は dismiss が載る前に 2 回目のタッチを送っていたので、コンポジタ経路の再現になっていなかった。
 - 再現（uinput 仮想タッチ `duodeck-vtouch` を `hl.device({ name = "duodeck-vtouch", output = "DP-1" })` で DP-1 にだけ割り当て。hypr 設定はディスクに書いていない）: DSI-1 のバーアイコンを Himax 経由でタップすると、DSI-1 overlay に `omarchy-keyboard-panel`、DP-1 overlay は下から `omarchy-notifications` / `duodeck` / `omarchy-keyboard-panel-dismiss`（全面、最前面）。その状態で DP-1 を触るとパネルが閉じ、ポインタは動かない。仮説どおり。
 - Hyprland 0.57 の `hl.layer_rule` に入力無視や z-index はない（`order` は exclusive zone の予約順）。永続 hypr / Omarchy QML は未変更。
 - 修正: socket2 の `openlayer` で dismiss（または DP-1 上の panel）が duodeck より上なら、同じ `wl_surface` の layer-shell ロールを作り直して最前面に出す（gpui patch `0003`）。最初の作り直しは configure 前にバッファが付いたままコミットして Hyprland の protocol error（`layerSurface was not configured, but a buffer was attached`）で落ちた。対策: 旧ロール破棄前に `attach(None)`、破棄中の `Closed` は無視し、新しいロールの最初の commit はバッファなし。タップドラッグ hold-to-engage はそのまま。
@@ -193,7 +193,8 @@ Not done; no packages installed.
 ## Duo でのテスト手順 / Testing on the Duo
 1. Install (needs permission): `sudo pacman -S fcitx5 fcitx5-mozc fcitx5-gtk fcitx5-qt vulkan-freedreno`
    then `systemctl --user restart omarchy-fcitx5.service` (already enabled by Omarchy) and add Mozc in `fcitx5-configtool` (or `~/.config/fcitx5/profile`).
-2. Copy the binary: `scp duodeck-aarch64 alarm@10.55.0.1:~/.local/bin/duodeck`
+2. Build on the Ubuntu dev host (zx01, see README `## Build`) and copy:
+   `scp target/aarch64-unknown-linux-gnu/release/duodeck alarm@100.73.141.10:~/.local/bin/duodeck`
 3. Stop wvkbd (optional, to run instead of it): `systemctl --user stop duo-wvkbd.service`
 4. Run on the bottom screen:
    ```sh

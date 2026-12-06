@@ -65,7 +65,7 @@
 
 ## 5. テーマ
 - `~/.local/state/omarchy/current/theme/colors.toml` と `shell.toml` を読み、abdxdev式の算出: key=fg@0.04, pressed=fg@0.22, border=fg@0.22, toggled=accent@0.22, text=fg, sub=muted, panel=popups.background, 外枠=accent。shell.tomlの `*-alpha` 上書きも反映。
-- フォント: fontconfigの`monospace`(JetBrainsMono Nerd Font) ＋日本語フォールバック（noto-fonts-cjk 等）。**ラベルのサイズとウェイトは設定可能に**（れいなさん要望、既定はやや太め）。
+- フォント: fontconfigの`monospace`(JetBrainsMono Nerd Font) ＋日本語フォールバック（noto-fonts-cjk 等）。**ラベルのサイズとウェイトは設定可能に**（開発者要望、既定はやや太め）。
 
 ## 6. Mozc連携の選択肢比較
 | 方式 | 内容 | 利点 | 欠点 |
@@ -102,7 +102,7 @@
 - **P3 磨き込み**: 長押しプレビュー、chord表示、123/#+=、フォント設定、上画面ポップアップモード。
 - **P4 拡張**: トラックパッド/ゲームパッドSUPER、スワイプ、フリック、他2画面機対応、パッケージ化(PKGBUILD)。
 
-## 11. れいなさんへの確認事項
+## 11. 開発者への確認事項
 1. gpuiにタッチパッチを当てた自前フォークを持つ方針でOK？（だめならiced等）
 2. 日本語はfcitx5＋Mozc（Omarchy標準）でOK？ Duoへfcitx5/fcitx5-mozc/vulkan-freedreno導入の許可。
 3. 候補は「下画面バー主＋上画面インライン」でOK？

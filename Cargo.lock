@@ -1097,6 +1097,56 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "92773504d58c093f6de2459af4af33faa518c13451eb8f2b5698ed3d36e7c813"
 
 [[package]]
+name = "duodeck"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "duodeck-core",
+ "duodeck-kimpanel",
+ "duodeck-vk",
+ "env_logger",
+ "gpui-pre",
+ "gpui-pre-linux",
+ "gpui-pre-platform",
+ "log",
+ "uuid",
+]
+
+[[package]]
+name = "duodeck-core"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "toml 0.8.23",
+]
+
+[[package]]
+name = "duodeck-kimpanel"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "async-channel",
+ "futures-lite",
+ "log",
+ "zbus 5.19.0",
+]
+
+[[package]]
+name = "duodeck-vk"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "duodeck-core",
+ "log",
+ "memfd",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "xkbcommon",
+]
+
+[[package]]
 name = "dwrote"
 version = "0.11.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2779,56 +2829,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0fae87c125b03c1d2c0150c90365d7d6bcc53fb73a9acaef207d2d065860f062"
 dependencies = [
  "imgref",
-]
-
-[[package]]
-name = "duodeck"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "env_logger",
- "gpui-pre",
- "gpui-pre-linux",
- "gpui-pre-platform",
- "log",
- "duodeck-core",
- "duodeck-kimpanel",
- "duodeck-vk",
- "uuid",
-]
-
-[[package]]
-name = "duodeck-core"
-version = "0.1.0"
-dependencies = [
- "serde",
- "toml 0.8.23",
-]
-
-[[package]]
-name = "duodeck-kimpanel"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "async-channel",
- "futures-lite",
- "log",
- "zbus 5.19.0",
-]
-
-[[package]]
-name = "duodeck-vk"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "log",
- "duodeck-core",
- "memfd",
- "wayland-client",
- "wayland-protocols-misc",
- "wayland-protocols-wlr",
- "xkbcommon",
 ]
 
 [[package]]
