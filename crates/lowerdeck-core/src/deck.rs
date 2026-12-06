@@ -64,7 +64,7 @@ pub enum RoundButton {
     Move,
     Keyboard,
     Close,
-    /// Top-right close in the keys view: switches to the pad view.
+    /// Top-right button in the keys view: switches to the pad view.
     ToPad,
 }
 
@@ -75,7 +75,7 @@ impl RoundButton {
             RoundButton::Move => "\u{f004e}",
             RoundButton::Keyboard => "\u{f030c}",
             RoundButton::Close => "\u{f0156}",
-            RoundButton::ToPad => "\u{f0156}",
+            RoundButton::ToPad => "Pad",
         }
     }
 }
@@ -523,6 +523,11 @@ mod tests {
             close.x
         );
         assert!(approx(kbd.y, close.y), "both buttons share the bottom row");
+    }
+
+    #[test]
+    fn to_pad_button_says_pad() {
+        assert_eq!(RoundButton::ToPad.label(), "Pad");
     }
 
     #[test]
