@@ -139,7 +139,18 @@ impl Keyboard {
                 crate::hypr::focus_workspace(&monitor, n as u32);
                 self.active_ws = Some(n);
             }
-            StripItem::Tile => crate::hypr::spawn_cmd("omarchy-hyprland-workspace-layout-toggle", &[]),
+            StripItem::Tile => {
+                if let Some(layout) = self.status.layout {
+                    self.status.layout = Some(layout.next());
+                }
+                // A deck touch moves focus to DP-1; the toggle must act on the
+                // main monitor's workspace, not the deck's empty one.
+                self.run_on_main(
+                    "layout",
+                    "omarchy-hyprland-workspace-layout-toggle",
+                    None,
+                )
+            }
             StripItem::Display => self.run_on_main("display", &self.config.panel_command.clone(), Some("omarchy.monitor")),
             StripItem::Wifi => self.run_on_main("wifi", &self.config.panel_command.clone(), Some("omarchy.network")),
             StripItem::Bluetooth => self.run_on_main("bluetooth", &self.config.panel_command.clone(), Some("omarchy.bluetooth")),
@@ -148,7 +159,6 @@ impl Keyboard {
                 let cmd = self.config.battery_command.clone();
                 self.run_on_main("battery", &cmd, None)
             }
-            StripItem::Link => log::info!("lowerdeck: Link has no Omarchy equivalent (Pocket's proxy panel); stub"),
         }
     }
 

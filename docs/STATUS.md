@@ -150,6 +150,23 @@ Not done; no packages installed.
 - Keys モード: ⌨ を出さず、右上にトラックパッドのアイコン（`RoundButton::ToPad`、Nerd Fonts の `nf-md-trackpad` U+F07F8。Lucide の touchpad は Nerd Fonts に未収録なので近似）。押すと Pad モードへ。
 - 検証: uinput 仮想タッチ（`lowerdeck-vtouch` を DP-1 に実行時マップ）で touch#1 が `mode Pad`、⌨ タップ後 `mode Keys`、右上のトラックパッドアイコン後 `mode Pad`。core 102 tests + app 7 tests pass。バイナリ sha256 `27fe8437a5f87f9a707b8c2a4134c88450f73d0221860c44fb971b14aae7f4b8`。
 
+## Deck UI 2 (2026-12-07 00:50 JST)
+- Pad モード: ⌨ を ✕ の上に戻した（右下の同じ列）。
+- Pad の Tile ボタンは現在のワークスペースレイアウト（tiling / floating / scrolling）を表示し、押すと `omarchy-hyprland-workspace-layout-toggle` で循環。押下時にローカルで次のモードへ進め、5秒ポーリングで実状態に追従。デッキのタッチでフォーカスが DP-1 に移るため、toggle の前に DSI-1 へフォーカスする（`run_on_main`）。
+- Proxy（`StripItem::Link`）を削除。ステータスアイコンは右寄せのまま。
+- キー文字を拡大: 既定 `font-size 18` / `small-font-size 13`（旧 16/12）。フルスクリーンは `full-font-scale 1.4` で 25.2 / 18.2 px。
+- キーボードモードと Pad モードの丸ボタン（Mic / Move / Close）を同じ直径 `0.1146h` に統一。
+- Pad 帯のワークスペース 1–5 は非選択時も枠付き（ボタン形状）にした。
+- 「あ」キーは fcitx5 の状態に連動: `fcitx5-remote` が 2（active / mozc）なら `あ`、それ以外は `en`。押下時に即時反転し、5秒ポーリングで補正。
+- 検証: core 106 tests pass。uinput で Tile 押下 → `omarchy-hyprland-workspace-layout-current` が dwindle→floating（DSI-1 のワークスペース）、「あ」押下 → `fcitx5-remote` が 1→2（keyboard-us→mozc）。デプロイ 2026-12-07 01:03 JST、sha256 `41abe6c48eea40d32ca619e8eb7514ad4f768ec3b16e1b46cd384649a31dcc02`、NRestarts 0。
+- Omarchy のテキストサイズは 16px（`~/.config/omarchy/shell.toml` の `[font] base-size = 16`、GTK factor 1.3636）。omarchy-duolite の `overlay/alarm/` に同梱。
+
+## パネルで Deck が blink する件 / no dismiss twin on DP-1 (2026-12-07 00:30 JST)
+- 原因: Omarchy の `Ui/KeyboardPanel.qml` はパネルを開くたび、パネル以外の全出力に透明な `omarchy-keyboard-panel-dismiss` をマップする。DP-1 ではそれが lowerdeck の上に載るため、lowerdeck が layer ロールを作り直して最前面に戻す → unmap/remap で一瞬消える。
+- 修正: dismiss twin を DP-1 に出さない（`modelData.name !== "DP-1"`）。パネルは DSI-1 に開くので、DP-1 には dismiss 不要。
+- 適用スクリプト: omarchy-duolite `scripts/omarchy/keyboard-panel-no-deck-dismiss.sh`（冪等、バックアップは `/var/backups/omarchy-duolite/`）。適用後 `omarchy-restart-shell`。
+- 検証 2026-12-07 00:30 JST: パネル開閉で dismiss レイヤー 0、restack 0、pid 不変。
+
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).

@@ -20,7 +20,6 @@ pub enum StripItem {
     Workspace(u8),
     Tile,
     Display,
-    Link,
     Bluetooth,
     Wifi,
     Volume,
@@ -49,7 +48,6 @@ impl StripItem {
             StripItem::Workspace(_) => "?",
             StripItem::Tile => "tile",
             StripItem::Display => "\u{f0379}",
-            StripItem::Link => "\u{f0337}",
             StripItem::Bluetooth => "\u{f00af}",
             StripItem::Wifi => "\u{f05a9}",
             StripItem::Volume => "\u{f057e}",
@@ -189,7 +187,7 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                 h: (0.979 - 0.680) * h,
             };
 
-            let d = 0.1354 * h;
+            let d = 0.1146 * h;
             let rounds = vec![
                 (
                     RoundButton::Mic,
@@ -264,16 +262,15 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                 },
             ));
 
-            let icons: [StripItem; 6] = [
+            let icons: [StripItem; 5] = [
                 StripItem::Display,
-                StripItem::Link,
                 StripItem::Bluetooth,
                 StripItem::Wifi,
                 StripItem::Volume,
                 StripItem::Battery,
             ];
             for (i, item) in icons.iter().enumerate() {
-                let x = 0.6133 * w + (i as f32) * 0.0635 * w;
+                let x = 0.6768 * w + (i as f32) * 0.0635 * w;
                 strip_items.push((
                     *item,
                     Rect {
@@ -305,7 +302,7 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                 ),
                 (
                     RoundButton::Keyboard,
-                    centered_square(close_cx - d, 0.9271 * h, d),
+                    centered_square(close_cx, 0.7917 * h, d),
                 ),
                 (
                     RoundButton::Close,
@@ -433,17 +430,29 @@ mod tests {
         let close = round(&l, RoundButton::Close);
         assert!(approx(close.x + close.w / 2.0, 739.84));
         assert!(approx(close.y + close.h / 2.0, 546.9));
-        assert!(approx(close.w, 81.24));
+        assert!(approx(close.w, 68.76));
 
         assert!(l.tiles.is_empty());
+    }
+
+    #[test]
+    fn keys_and_pad_rounds_share_the_same_size() {
+        let keys = deck_layout(800.0, 600.0, DeckView::Keys);
+        let pad = deck_layout(800.0, 600.0, DeckView::Pad);
+        for btn in [RoundButton::Mic, RoundButton::Move, RoundButton::Close] {
+            let k = round(&keys, btn);
+            let p = round(&pad, btn);
+            assert!(approx(k.w, p.w), "{btn:?} width {} vs {}", k.w, p.w);
+            assert!(approx(k.h, p.h), "{btn:?} height {} vs {}", k.h, p.h);
+        }
     }
 
     #[test]
     fn pad_view_geometry() {
         let l = deck_layout(800.0, 600.0, DeckView::Pad);
 
-        // 2 (Menu, Esc) + 5 (workspaces) + 1 (Tile) + 6 (icons) = 14
-        assert_eq!(l.strip_items.len(), 14);
+        // 2 (Menu, Esc) + 5 (workspaces) + 1 (Tile) + 5 (icons) = 13
+        assert_eq!(l.strip_items.len(), 13);
 
         let w3 = l
             .strip_items
@@ -511,18 +520,50 @@ mod tests {
     }
 
     #[test]
-    fn pad_view_places_the_keyboard_button_left_of_close() {
+    fn pad_view_puts_the_keyboard_button_above_close() {
         let l = deck_layout(800.0, 600.0, DeckView::Pad);
         let kbd = round(&l, RoundButton::Keyboard);
         let close = round(&l, RoundButton::Close);
 
         assert!(
-            kbd.x + kbd.w <= close.x + 0.5,
-            "keyboard right {} should end before close x {}",
-            kbd.x + kbd.w,
-            close.x
+            kbd.y + kbd.h <= close.y + 0.5,
+            "keyboard bottom {} should end before close y {}",
+            kbd.y + kbd.h,
+            close.y
         );
-        assert!(approx(kbd.y, close.y), "both buttons share the bottom row");
+        assert!(approx(kbd.x, close.x), "both buttons share the right column");
+    }
+
+    #[test]
+    fn pad_strip_has_five_status_icons_right_aligned() {
+        let l = deck_layout(800.0, 600.0, DeckView::Pad);
+        let status_items = l
+            .strip_items
+            .iter()
+            .filter(|(it, _)| {
+                matches!(
+                    it,
+                    StripItem::Display
+                        | StripItem::Bluetooth
+                        | StripItem::Wifi
+                        | StripItem::Volume
+                        | StripItem::Battery
+                )
+            })
+            .count();
+        assert_eq!(status_items, 5, "Display..Battery, no Link/Proxy icon");
+
+        let battery = l
+            .strip_items
+            .iter()
+            .find(|(it, _)| *it == StripItem::Battery)
+            .expect("battery icon")
+            .1;
+        assert!(
+            battery.x + battery.w > 775.0,
+            "status icons stay right aligned, battery right {}",
+            battery.x + battery.w
+        );
     }
 
     #[test]

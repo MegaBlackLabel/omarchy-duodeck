@@ -39,8 +39,8 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         fg = k.theme.accent.to_u32_rgba();
                     } else {
                         bg = k.theme.key_fill.to_u32_rgba();
-                        border = None;
-                        fg = k.theme.text_dim.to_u32_rgba();
+                        border = Some(k.theme.key_border.to_u32_rgba());
+                        fg = k.theme.text.to_u32_rgba();
                     }
                     size = k.font_px();
                 }
@@ -58,7 +58,6 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 }
                 StripItem::Menu
                 | StripItem::Display
-                | StripItem::Link
                 | StripItem::Bluetooth
                 | StripItem::Wifi
                 | StripItem::Volume
@@ -116,6 +115,14 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         .font_family(SharedString::from("omarchy"))
                         .text_size(px(size * 1.15))
                         .child("\u{e900}");
+                }
+                None if matches!(item, StripItem::Tile) => {
+                    let label = k
+                        .status
+                        .layout
+                        .map(|layout| layout.label())
+                        .unwrap_or("tile");
+                    cell = cell.child(label);
                 }
                 None => cell = cell.child(item.label()),
             }

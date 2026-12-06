@@ -11,7 +11,7 @@ use std::thread;
 use std::time::Duration;
 
 use lowerdeck_core::status::{
-    parse_battery, parse_bluetooth, parse_volume, parse_wifi, Status,
+    parse_battery, parse_bluetooth, parse_volume, parse_wifi, Status, WorkspaceLayout,
 };
 
 fn run(args: &[&str]) -> Option<String> {
@@ -54,11 +54,18 @@ pub fn gather() -> Status {
     });
     let volume = run(&["wpctl", "get-volume", "@DEFAULT_AUDIO_SINK@"])
         .and_then(|t| parse_volume(&t));
+    let layout = run(&["omarchy-hyprland-workspace-layout-current"])
+        .and_then(|text| WorkspaceLayout::parse(&text));
+    let ime = run(&["fcitx5-remote"])
+        .map(|state| lowerdeck_core::status::ImeMode::parse_fcitx5_state(&state))
+        .unwrap_or_default();
     Status {
         battery: read_battery(),
         wifi,
         bluetooth,
         volume,
+        layout,
+        ime,
     }
 }
 

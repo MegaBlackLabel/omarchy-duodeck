@@ -83,6 +83,9 @@ pub fn key_element(k: &crate::keyboard::Keyboard, idx: usize) -> Div {
 
     let shift_active = !matches!(k.state.shift(), ShiftState::Off);
     let mut label = pk.def.label.clone();
+    if matches!(pk.def.action, KeyAction::ImeToggle) {
+        label = k.status.ime.label().to_string();
+    }
     if shift_active {
         if let Some(shifted) = &pk.def.shifted {
             label = shifted.clone();

@@ -33,12 +33,82 @@ pub struct Volume {
     pub muted: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WorkspaceLayout {
+    /// Hyprland calls it dwindle; Omarchy's UI calls it tiling.
+    Tiling,
+    Floating,
+    Scrolling,
+}
+
+impl WorkspaceLayout {
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.trim() {
+            "dwindle" | "tiling" => Some(WorkspaceLayout::Tiling),
+            "floating" => Some(WorkspaceLayout::Floating),
+            "scrolling" => Some(WorkspaceLayout::Scrolling),
+            _ => None,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            WorkspaceLayout::Tiling => "tiling",
+            WorkspaceLayout::Floating => "floating",
+            WorkspaceLayout::Scrolling => "scrolling",
+        }
+    }
+
+    /// Same cycle as `omarchy-hyprland-workspace-layout-toggle next`.
+    pub fn next(self) -> Self {
+        match self {
+            WorkspaceLayout::Tiling => WorkspaceLayout::Floating,
+            WorkspaceLayout::Floating => WorkspaceLayout::Scrolling,
+            WorkspaceLayout::Scrolling => WorkspaceLayout::Tiling,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum ImeMode {
+    #[default]
+    English,
+    Japanese,
+}
+
+impl ImeMode {
+    /// `fcitx5-remote` with no arguments prints 0 (closed), 1 (inactive) or
+    /// 2 (active). Only active means the Japanese IME is converting.
+    pub fn parse_fcitx5_state(text: &str) -> Self {
+        match text.trim() {
+            "2" => ImeMode::Japanese,
+            _ => ImeMode::English,
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ImeMode::Japanese => "\u{3042}",
+            ImeMode::English => "en",
+        }
+    }
+
+    pub fn toggle(self) -> Self {
+        match self {
+            ImeMode::Japanese => ImeMode::English,
+            ImeMode::English => ImeMode::Japanese,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Status {
     pub battery: Option<Battery>,
     pub wifi: Option<Wifi>,
     pub bluetooth: Option<Bluetooth>,
     pub volume: Option<Volume>,
+    pub layout: Option<WorkspaceLayout>,
+    pub ime: ImeMode,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -261,7 +331,6 @@ impl Status {
 
         match item {
             StripItem::Display => view("\u{f0379}", None, Tone::Normal),
-            StripItem::Link => view("\u{f0337}", None, Tone::Dim),
 
             StripItem::Battery => match self.battery {
                 None => view("\u{f0091}", None, Tone::Dim),
@@ -527,6 +596,48 @@ mod tests {
     }
 
     #[test]
+    fn workspace_layout_parses_labels_and_cycles() {
+        assert_eq!(WorkspaceLayout::parse("dwindle"), Some(WorkspaceLayout::Tiling));
+        assert_eq!(WorkspaceLayout::parse("tiling\n"), Some(WorkspaceLayout::Tiling));
+        assert_eq!(
+            WorkspaceLayout::parse("floating"),
+            Some(WorkspaceLayout::Floating)
+        );
+        assert_eq!(
+            WorkspaceLayout::parse("scrolling"),
+            Some(WorkspaceLayout::Scrolling)
+        );
+        assert_eq!(WorkspaceLayout::parse("nope"), None);
+
+        assert_eq!(WorkspaceLayout::Tiling.label(), "tiling");
+        assert_eq!(WorkspaceLayout::Floating.label(), "floating");
+        assert_eq!(WorkspaceLayout::Scrolling.label(), "scrolling");
+
+        assert_eq!(WorkspaceLayout::Tiling.next(), WorkspaceLayout::Floating);
+        assert_eq!(WorkspaceLayout::Floating.next(), WorkspaceLayout::Scrolling);
+        assert_eq!(WorkspaceLayout::Scrolling.next(), WorkspaceLayout::Tiling);
+
+        assert_eq!(Status::default().layout, None);
+    }
+
+    #[test]
+    fn ime_mode_follows_fcitx5_state() {
+        assert_eq!(
+            ImeMode::parse_fcitx5_state("2\n"),
+            ImeMode::Japanese
+        );
+        assert_eq!(ImeMode::parse_fcitx5_state("1"), ImeMode::English);
+        assert_eq!(ImeMode::parse_fcitx5_state("0"), ImeMode::English);
+        assert_eq!(ImeMode::parse_fcitx5_state("junk"), ImeMode::English);
+
+        assert_eq!(ImeMode::Japanese.label(), "\u{3042}"); // あ
+        assert_eq!(ImeMode::English.label(), "en");
+        assert_eq!(ImeMode::English.toggle(), ImeMode::Japanese);
+        assert_eq!(ImeMode::Japanese.toggle(), ImeMode::English);
+        assert_eq!(Status::default().ime, ImeMode::English);
+    }
+
+    #[test]
     fn non_status_items() {
         let status = Status::default();
         assert_eq!(status.icon(StripItem::Esc), None);
@@ -538,9 +649,5 @@ mod tests {
         assert_eq!(display.sub, None);
         assert_eq!(display.tone, Tone::Normal);
 
-        let link = status.icon(StripItem::Link).unwrap();
-        assert_eq!(link.glyph, "\u{f0337}");
-        assert_eq!(link.sub, None);
-        assert_eq!(link.tone, Tone::Dim);
     }
 }

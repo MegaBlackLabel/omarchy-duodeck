@@ -60,8 +60,8 @@ impl Default for Config {
             height: 0.0,
             candidate_bar_height: 40.0,
             font_family: "JetBrainsMono Nerd Font".to_string(),
-            font_size: 16.0,
-            small_font_size: 12.0,
+            font_size: 18.0,
+            small_font_size: 13.0,
             font_weight: 600,
             gap: 5.0,
             corner_radius: 6.0,
@@ -152,8 +152,8 @@ mod tests {
         assert_eq!(config.height, 0.0);
         assert_eq!(config.candidate_bar_height, 40.0);
         assert_eq!(config.font_family, "JetBrainsMono Nerd Font");
-        assert_eq!(config.font_size, 16.0);
-        assert_eq!(config.small_font_size, 12.0);
+        assert_eq!(config.font_size, 18.0);
+        assert_eq!(config.small_font_size, 13.0);
         assert_eq!(config.font_weight, 600);
         assert_eq!(config.gap, 5.0);
         assert_eq!(config.corner_radius, 6.0);
