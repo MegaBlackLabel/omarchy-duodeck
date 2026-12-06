@@ -8,7 +8,7 @@
 | `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 2 unit tests pass. |
 | `duodeck` (app) | GPUI layer-shell window (namespace `duodeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
 | gpui patch | `vendor/gpui-pre-linux` 0.3.15 + `patches/0001-…`: wl_touch (zed PR #64079, hand-merged imports) + `gpui_linux::raw_touch` hook; `patches/0002-…`: layer surfaces anchored to both opposite edges request size 0 on that axis so the compositor stretches them. |
-| Builds | x86_64 and **aarch64** (cross: `gcc-aarch64-linux-gnu` + Debian arm64 multiarch dev libs). aarch64 release binary is stripped, 26 MB, needs only `libxkbcommon.so.0` + glibc ≥ 2.39 (Duo has 2.43). |
+| Builds | x86_64 native tests and **aarch64** cross build on the zx01 Ubuntu host (`gcc-aarch64-linux-gnu` + Ubuntu arm64 multiarch dev libs); see README `## Build`. aarch64 release binary is stripped, 26 MB, needs only `libxkbcommon.so.0` + glibc ≥ 2.39 (Duo has 2.43). |
 
 ## 実機テスト結果 / On-device results (Duo Lite, 2026-12-05 15:20 JST)
 - GPU: wgpu picked **Turnip Adreno 610 (Vulkan)** with `vulkan-freedreno` 26.3.1; no `TU_DEBUG`/GL fallback needed.
@@ -176,6 +176,7 @@ Not done; no packages installed.
 - layer namespace / app_id: `duodeck` / `omarchy-duodeck`。
 - 旧版は `.bak-rename` で保持（`lowerdeck` binary, units, autostart, log）。Hypr autostart は `duo-duodeck.sh` を指す。
 - 移行検証: 新 pid で layer `namespace: duodeck`、パネル開閉で dismiss 0 / restack 0、NRestarts 0。
+- 2026-12-07 08:04 JST: zx01 の Ubuntu 開発機でクロスビルド（初回 11m39s、`7887bbb7819b15757582546bbe146ca7c2dce57d05b757af4d9ff1121ebdbb07`）したバイナリを Duo にデプロイ。起動後の autostart で稼働し、パネル開閉 restack 0 を確認。
 
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
