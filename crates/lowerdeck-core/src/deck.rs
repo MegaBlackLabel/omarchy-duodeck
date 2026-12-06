@@ -75,7 +75,7 @@ impl RoundButton {
             RoundButton::Move => "\u{f004e}",
             RoundButton::Keyboard => "\u{f030c}",
             RoundButton::Close => "\u{f0156}",
-            RoundButton::ToPad => "Pad",
+            RoundButton::ToPad => "\u{f07f8}",
         }
     }
 }
@@ -526,8 +526,10 @@ mod tests {
     }
 
     #[test]
-    fn to_pad_button_says_pad() {
-        assert_eq!(RoundButton::ToPad.label(), "Pad");
+    fn to_pad_button_uses_the_trackpad_glyph() {
+        // Nerd Fonts 3.5.1 `nf-md-trackpad` (U+F07F8), the closest trackpad
+        // glyph the Omarchy icon fonts ship (Lucide is not in Nerd Fonts).
+        assert_eq!(RoundButton::ToPad.label(), "\u{f07f8}");
     }
 
     #[test]

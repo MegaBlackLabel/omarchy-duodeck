@@ -147,8 +147,8 @@ Not done; no packages installed.
 - Pad のヒントは `tap: click 2F: scr 3F: r-click`（deck / compact 共通、`deck_hint`）。
 - Pad 押下時の枠グローを削除（`gesture.active()` による accent 枠をやめた）。
 - Pad モード: ⌨ を ✕ の左隣・同じ行に配置。
-- Keys モード: ⌨ を出さず、右上に Pad ボタン（`RoundButton::ToPad`、✕ は窓を閉じる右下のボタンだけ）。押すと Pad モードへ。
-- 検証: uinput 仮想タッチ（`lowerdeck-vtouch` を DP-1 に実行時マップ）で touch#1 が `mode Pad`、⌨ タップ後 `mode Keys`、右上 Pad タップ後 `mode Pad`。core 102 tests + app 7 tests pass。バイナリ sha256 `3330e3d17765cb1e448a58003707ebe6f757884757c94033fb333d06da69c8a0`。
+- Keys モード: ⌨ を出さず、右上にトラックパッドのアイコン（`RoundButton::ToPad`、Nerd Fonts の `nf-md-trackpad` U+F07F8。Lucide の touchpad は Nerd Fonts に未収録なので近似）。押すと Pad モードへ。
+- 検証: uinput 仮想タッチ（`lowerdeck-vtouch` を DP-1 に実行時マップ）で touch#1 が `mode Pad`、⌨ タップ後 `mode Keys`、右上のトラックパッドアイコン後 `mode Pad`。core 102 tests + app 7 tests pass。バイナリ sha256 `27fe8437a5f87f9a707b8c2a4134c88450f73d0221860c44fb971b14aae7f4b8`。
 
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
