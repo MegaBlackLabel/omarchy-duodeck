@@ -36,6 +36,10 @@ impl Keyboard {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
                 self.strip_action(item, cx);
             }
+            DeckHit::Round(RoundButton::ToPad) => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                self.set_mode(Mode::Pad, cx);
+            }
             DeckHit::Round(RoundButton::Keyboard) => {
                 let next = match self.mode {
                     Mode::Keys => Mode::Pad,
@@ -160,7 +164,7 @@ impl Keyboard {
                 let cmd = self.expand(&self.config.mic_command, None);
                 crate::hypr::run_sh("mic", &cmd, None);
             }
-            RoundButton::Keyboard => {}
+            RoundButton::Keyboard | RoundButton::ToPad => {}
         }
     }
 

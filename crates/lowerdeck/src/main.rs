@@ -9,6 +9,7 @@ mod keyboard;
 mod pad;
 mod pad_view;
 mod render;
+mod signals;
 mod status_watch;
 
 use gpui::layer_shell::{Anchor, KeyboardInteractivity, Layer, LayerShellOptions};
@@ -24,6 +25,7 @@ use std::rc::Rc;
 
 fn main() {
     env_logger::init();
+    signals::install();
 
     let config = lowerdeck_core::config::load();
     let theme = lowerdeck_core::theme::load_theme();

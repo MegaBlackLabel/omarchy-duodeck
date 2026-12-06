@@ -64,6 +64,8 @@ pub enum RoundButton {
     Move,
     Keyboard,
     Close,
+    /// Top-right close in the keys view: switches to the pad view.
+    ToPad,
 }
 
 impl RoundButton {
@@ -73,7 +75,16 @@ impl RoundButton {
             RoundButton::Move => "\u{f004e}",
             RoundButton::Keyboard => "\u{f030c}",
             RoundButton::Close => "\u{f0156}",
+            RoundButton::ToPad => "\u{f0156}",
         }
+    }
+}
+
+/// Hint line at the bottom of the trackpad surface.
+pub fn deck_hint(view: DeckView) -> &'static str {
+    match view {
+        DeckView::Keys => "tap: click \u{00b7} two fingers scroll",
+        DeckView::Pad => "tap: click 2F: scr 3F: r-click",
     }
 }
 
@@ -189,12 +200,12 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                     centered_square(0.0732 * w, 0.9115 * h, d),
                 ),
                 (
-                    RoundButton::Keyboard,
-                    centered_square(0.9248 * w, 0.7487 * h, d),
-                ),
-                (
                     RoundButton::Close,
                     centered_square(0.9248 * w, 0.9115 * h, d),
+                ),
+                (
+                    RoundButton::ToPad,
+                    centered_square(0.9395 * w, strip.y + strip.h / 2.0, strip.h),
                 ),
             ];
 
@@ -282,6 +293,7 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
             };
 
             let d = 0.1146 * h;
+            let close_cx = 0.9395 * w;
             let rounds = vec![
                 (
                     RoundButton::Mic,
@@ -293,11 +305,11 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                 ),
                 (
                     RoundButton::Keyboard,
-                    centered_square(0.9395 * w, 0.7917 * h, d),
+                    centered_square(close_cx - d, 0.9271 * h, d),
                 ),
                 (
                     RoundButton::Close,
-                    centered_square(0.9395 * w, 0.9271 * h, d),
+                    centered_square(close_cx, 0.9271 * h, d),
                 ),
             ];
 
@@ -481,25 +493,57 @@ mod tests {
     }
 
     #[test]
+    fn keys_view_hides_the_keyboard_round_and_puts_a_close_at_top_right() {
+        let l = deck_layout(800.0, 600.0, DeckView::Keys);
+
+        assert!(
+            l.rounds.iter().all(|(b, _)| *b != RoundButton::Keyboard),
+            "keys view must not show the keyboard round"
+        );
+
+        let to_pad = round(&l, RoundButton::ToPad);
+        assert!(
+            to_pad.x + to_pad.w > 760.0,
+            "top-right close should hug the right edge, x={}",
+            to_pad.x
+        );
+        assert!(to_pad.y < 60.0, "top-right close should sit in the strip");
+    }
+
+    #[test]
+    fn pad_view_places_the_keyboard_button_left_of_close() {
+        let l = deck_layout(800.0, 600.0, DeckView::Pad);
+        let kbd = round(&l, RoundButton::Keyboard);
+        let close = round(&l, RoundButton::Close);
+
+        assert!(
+            kbd.x + kbd.w <= close.x + 0.5,
+            "keyboard right {} should end before close x {}",
+            kbd.x + kbd.w,
+            close.x
+        );
+        assert!(approx(kbd.y, close.y), "both buttons share the bottom row");
+    }
+
+    #[test]
+    fn pad_hint_uses_the_short_form() {
+        assert_eq!(deck_hint(DeckView::Pad), "tap: click 2F: scr 3F: r-click");
+    }
+
+    #[test]
     fn rounds_do_not_overlap_pad() {
+        fn overlaps(a: Rect, b: Rect) -> bool {
+            a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+        }
+
         for view in [DeckView::Keys, DeckView::Pad] {
             let l = deck_layout(800.0, 600.0, view);
-            let mic = round(&l, RoundButton::Mic);
-            assert!(
-                l.pad.x >= mic.x + mic.w,
-                "view {:?}: pad.x {} < mic right {}",
-                view,
-                l.pad.x,
-                mic.x + mic.w
-            );
-            let kbd = round(&l, RoundButton::Keyboard);
-            assert!(
-                l.pad.x + l.pad.w <= kbd.x,
-                "view {:?}: pad right {} > kbd.x {}",
-                view,
-                l.pad.x + l.pad.w,
-                kbd.x
-            );
+            for (btn, rect) in &l.rounds {
+                assert!(
+                    !overlaps(*rect, l.pad),
+                    "view {view:?}: {btn:?} covers the pad"
+                );
+            }
         }
     }
 }

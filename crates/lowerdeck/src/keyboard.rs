@@ -14,6 +14,7 @@ use lowerdeck_core::layout::{hit_test, place, Layer, PlacedKey};
 use lowerdeck_core::repeat::Repeater;
 use lowerdeck_core::state::{KeyboardState, Output};
 use lowerdeck_core::theme::{Theme, ThemeWatcher};
+use lowerdeck_core::visibility::Visibility;
 use lowerdeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
 use lowerdeck_core::deck::{deck_layout, DeckLayout, DeckView};
 use lowerdeck_core::trackpad::{Gesture, PadButton, PadConfig};
@@ -26,6 +27,12 @@ use crate::pad::{toggle_rect, PadTarget};
 pub enum Mode {
     Keys,
     Pad,
+}
+
+impl Default for Mode {
+    fn default() -> Self {
+        Mode::Pad
+    }
 }
 
 /// Finger id used for the pointer (desktop testing).
@@ -65,6 +72,7 @@ pub struct Keyboard {
     pub status: lowerdeck_core::status::Status,
     pub hold_drag: bool,
     pub font_scale: f32,
+    pub visibility: Visibility,
     keys_height: f32,
     keys_mode: Option<Mode>,
     theme_watcher: ThemeWatcher,
@@ -134,7 +142,7 @@ impl Keyboard {
             start: Instant::now(),
             width: 0.0,
             last_touch_at: None,
-            mode: Mode::Keys,
+            mode: Mode::default(),
             vp,
             gesture,
             pad_fingers: HashMap::new(),
@@ -146,6 +154,7 @@ impl Keyboard {
             status: Default::default(),
             hold_drag: false,
             font_scale,
+            visibility: Visibility::Shown,
             keys_height: 0.0,
             keys_mode: None,
             theme_watcher: ThemeWatcher::new(lowerdeck_core::theme::theme_dir()),
@@ -212,6 +221,21 @@ impl Keyboard {
             }
         });
         k._tasks.push(theme_task);
+
+        // SIGUSR1 shows the deck, SIGUSR2 hides it (wvkbd convention). The
+        // handler only records the signal; the surface is touched here.
+        let signal_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(100))
+                .await;
+            if let Some(signal) = crate::signals::take_pending() {
+                let _ = this.update(cx, |this, cx| {
+                    let visibility = this.visibility.apply(signal);
+                    this.set_visibility(visibility, cx);
+                });
+            }
+        });
+        k._tasks.push(signal_task);
 
         // When an Omarchy panel maps a dismiss twin above us, remake our
         // layer surface so we sit on top and keep receiving wl_touch.
@@ -519,7 +543,7 @@ impl Keyboard {
                 }
                 Output::Hide => {
                     do_push = false;
-                    log::info!("lowerdeck: Hide requested (stub)");
+                    self.set_visibility(Visibility::Hidden, cx);
                 }
                 Output::SwitchedLayer(_) => {
                     do_push = false;
@@ -535,6 +559,26 @@ impl Keyboard {
             if let Some(vk) = &self.vk {
                 vk.emit(batch);
             }
+        }
+        cx.notify();
+    }
+
+    pub(crate) fn set_visibility(&mut self, visibility: Visibility, cx: &mut Context<Self>) {
+        if self.visibility == visibility {
+            return;
+        }
+        self.visibility = visibility;
+        if visibility.is_shown() {
+            gpui_linux::layer_visibility::request(true);
+            log::info!("lowerdeck: deck shown");
+        } else {
+            // Touches never reach a hidden surface, but a finger that lifted
+            // during the change must not stay latched.
+            self.fingers.clear();
+            self.lit.clear();
+            self.repeaters.clear();
+            gpui_linux::layer_visibility::request(false);
+            log::info!("lowerdeck: deck hidden");
         }
         cx.notify();
     }
@@ -623,6 +667,7 @@ impl Keyboard {
                                     }
                                     Output::Hide => {
                                         do_push = false;
+                                        this.set_visibility(Visibility::Hidden, cx);
                                     }
                                     Output::SwitchedLayer(_) => {
                                         do_push = false;
@@ -676,5 +721,15 @@ impl Keyboard {
             }
         });
         self.pad_hold_task = Some(task);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Mode;
+
+    #[test]
+    fn starts_in_pad_mode() {
+        assert_eq!(Mode::default(), Mode::Pad);
     }
 }

@@ -130,14 +130,34 @@ Not done; no packages installed.
 - デプロイ 2026-12-06 23:12 JST（sha256 `3a741ebb9c3469c3f1e98ee340da1cc8b31f450fbdaf783eb73b673e69980bf3`、前バイナリは `~/.local/bin/lowerdeck.bak-pre-theme` = `01cb3487…`）。Duo 上で native ビルド（rustup 1.100.0, `cargo build --release` 19m48s）。
 - 実機検証 2026-12-06 23:12–23:14 JST: `colors.toml` の `accent` 変更→復元で2回、`omarchy-theme-set tokyo-night`→`catppuccin` で2回、同じ pid 70389 のまま `lowerdeck: theme reloaded` を計4回記録（`~/lowerdeck.log`）。レイヤーは1枚、`NRestarts=0`、ERROR/WARN なし（既知の portal.Settings WARN を除く）。テーマファイルは `accent = "#89b4fa"` に復元済み。
 
+## パネルを開くと Deck が落ちる / Restack protocol error (2026-12-06 23:40 JST)
+- 症状: 右上の Wi-Fi / Display などのパネルを開くと lowerdeck が exit 1 で落ち、`Restart=always` で復活していた（NRestarts 3）。
+- 原因: `openlayer` で layer ロールを作り直したあと、Configure が届く前に GPUI が次のフレームを present し、新しいロールへバッファを attach して commit → `layerSurface was not configured, but a buffer was attached`。旧来の「unmap してから作り直す」だけではこの描画競合を防げない。
+- 修正（`vendor/gpui-pre-linux`）: restack 中は `frame_loop = Unconfigured` にし、`draw` も `restack_pending` の間は描画しない（`redraw_requested` を立てて Configure 後に描く）。
+- 検証 2026-12-06 23:40 JST: network / monitor / bluetooth / audio / power を開閉して restack 5回、pid 117781 のまま NRestarts 0、ERROR なし。
+
+## Hide / Show (2026-12-06 23:46 JST)
+- Hide キーと SIGUSR1（表示）/ SIGUSR2（非表示）。シグナルハンドラは atomic に信号番号を置くだけで、100ms ポーリングのタスクが surface を触る。
+- 実装: layer surface を anchor TOP|LEFT・margin top 10000・exclusive zone -1 で画面外にコミット。show で元の anchor / margin / exclusive zone を復元。surface・renderer・状態は生かしたまま。
+- `hyprctl layers` 実測: hidden `0 10675 800 600` → shown `0 675 800 600`、同一 pid、NRestarts 0。
+- 入力メソッド連動の自動表示は未実装（シグナルと Hide キーのみ）。
+
+## Deck UI (2026-12-06 23:46 JST)
+- 起動時は Pad モード（`Mode::default = Pad`）。
+- Pad のヒントは `tap: click 2F: scr 3F: r-click`（deck / compact 共通、`deck_hint`）。
+- Pad 押下時の枠グローを削除（`gesture.active()` による accent 枠をやめた）。
+- Pad モード: ⌨ を ✕ の左隣・同じ行に配置。
+- Keys モード: ⌨ を出さず、右上に ✕（`RoundButton::ToPad`）。押すと Pad モードへ。
+- 検証: uinput 仮想タッチ（`lowerdeck-vtouch` を DP-1 に実行時マップ）で touch#1 が `mode Pad`、⌨ タップ後 `mode Keys`、右上 ✕ タップ後 `mode Pad`。core 101 tests + app 7 tests pass。バイナリ sha256 `41f4b7debe53edacc48ce77cf371dec9680425ddc2ed1a60dca65ea0502a9500`。
+
 ## 未検証 / Still untested
 - Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
 - Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
 - Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
 - Virtual keyboard keymap switching for ¥/£/• in real apps.
+- 新しい Deck UI（Pad 起動・ヒント文言・グロー無し・⌨/✕ 配置）の目視確認。uinput でモード遷移は検証済み。
 
 ## 既知の課題 / Known gaps
-- Hide key / SIGUSR show-hide / auto show via input-method not implemented (Hide is a stub).
 - Repeat task ticks every 16 ms while a repeat key is held (fine, but could be timer-exact).
 - Long-press preview popup, swipe, gamepad mode: not started. Trackpad: no fling/kinetic scroll of our own (clients get axis_stop for theirs), no ghost-contact filter for a second finger, no auto switch by focus.
 - No kana layout; romaji only (Mozc converts).

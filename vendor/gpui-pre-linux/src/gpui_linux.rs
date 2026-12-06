@@ -48,6 +48,34 @@ pub mod raw_touch {
     }
 }
 
+/// omarchy-lowerdeck patch: map the layer surface on or off the output.
+///
+/// Hiding keeps the surface, its renderer and the app state alive; the
+/// compositor just stops showing and hit-testing it (it is placed far below
+/// the output). Showing restores the original anchor and margins.
+pub mod layer_visibility {
+    use std::cell::RefCell;
+
+    thread_local! {
+        static HOOK: RefCell<Option<Box<dyn Fn(bool)>>> = RefCell::new(None);
+    }
+
+    /// Install the hook (replaces any previous one). Call on the main thread.
+    pub fn set_hook(f: impl Fn(bool) + 'static) {
+        HOOK.with(|h| *h.borrow_mut() = Some(Box::new(f)));
+    }
+
+    /// Show (`true`) or hide (`false`) the registered layer surface.
+    /// Must run on the Wayland/main thread.
+    pub fn request(visible: bool) {
+        HOOK.with(|h| {
+            if let Some(f) = h.borrow().as_ref() {
+                f(visible);
+            }
+        });
+    }
+}
+
 /// omarchy-lowerdeck patch: remake a layer-shell role so the surface
 /// is mapped last (top) among overlay peers on its output.
 pub mod layer_restack {

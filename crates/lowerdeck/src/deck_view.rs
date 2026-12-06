@@ -3,7 +3,7 @@
 use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
-use lowerdeck_core::deck::{DeckView, RoundButton, StripItem, Tile};
+use lowerdeck_core::deck::{deck_hint, RoundButton, StripItem, Tile};
 use lowerdeck_core::status::Tone;
 
 use crate::keyboard::Keyboard;
@@ -132,15 +132,8 @@ pub fn render_deck(k: &Keyboard) -> Div {
     // 3. Trackpad surface.
     let pad = &deck.pad;
     let small = k.small_font_px();
-    let hint_text: &'static str = match deck.view {
-        DeckView::Keys => "tap to click · two fingers scroll",
-        DeckView::Pad => "tap to click · two fingers scroll · two-finger tap right-clicks",
-    };
-    let pad_border = if k.gesture.active() {
-        k.theme.accent.to_u32_rgba()
-    } else {
-        k.theme.key_border.to_u32_rgba()
-    };
+    let hint_text = deck_hint(deck.view);
+    let pad_border = k.theme.key_border.to_u32_rgba();
     let hint = div()
         .absolute()
         .left(px(0.))
@@ -179,7 +172,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 border = Some(k.theme.key_toggled_border.to_u32_rgba());
                 fg = k.theme.text.to_u32_rgba();
             }
-            RoundButton::Keyboard => {
+            RoundButton::Keyboard | RoundButton::ToPad => {
                 bg = k.theme.key_fill.to_u32_rgba();
                 border = None;
                 fg = k.theme.accent.to_u32_rgba();

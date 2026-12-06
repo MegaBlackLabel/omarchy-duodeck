@@ -3,6 +3,7 @@
 use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
+use lowerdeck_core::deck::{deck_hint, DeckView};
 use lowerdeck_core::trackpad::{pad_layout, PadButton};
 
 use crate::keyboard::{Keyboard, Mode};
@@ -61,11 +62,7 @@ pub fn pad_body(k: &Keyboard, width: f32) -> Div {
 
     // 2. The trackpad surface.
     let s = layout.surface;
-    let surface_border = if k.gesture.active() {
-        k.theme.accent.to_u32_rgba()
-    } else {
-        k.theme.key_border.to_u32_rgba()
-    };
+    let surface_border = k.theme.key_border.to_u32_rgba();
     let surface = div()
         .absolute()
         .left(px(s.x + gap / 2.0))
@@ -84,9 +81,7 @@ pub fn pad_body(k: &Keyboard, width: f32) -> Div {
         .text_size(px(k.config.small_font_size))
         .font_family(SharedString::from(k.config.font_family.clone()))
         .font_weight(FontWeight(k.config.font_weight as f32))
-        .child(
-            "1 finger: move \u{00b7} tap: click \u{00b7} 2 fingers: scroll / right-click",
-        );
+        .child(deck_hint(DeckView::Pad));
 
     let mut container = div()
         .absolute()
