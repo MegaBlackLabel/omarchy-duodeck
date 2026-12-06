@@ -67,6 +67,17 @@ impl WorkspaceLayout {
             WorkspaceLayout::Scrolling => WorkspaceLayout::Tiling,
         }
     }
+
+    /// Nerd Font stand-ins for the Lucide icons the owner picked:
+    /// layout-grid (md-view_grid), app-window (md-application_outline),
+    /// columns-2 (fa-columns). Lucide itself is not in Nerd Fonts.
+    pub fn icon(self) -> &'static str {
+        match self {
+            WorkspaceLayout::Tiling => "\u{f0570}",
+            WorkspaceLayout::Floating => "\u{f0614}",
+            WorkspaceLayout::Scrolling => "\u{f0db}",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -635,6 +646,13 @@ mod tests {
         assert_eq!(ImeMode::English.toggle(), ImeMode::Japanese);
         assert_eq!(ImeMode::Japanese.toggle(), ImeMode::English);
         assert_eq!(Status::default().ime, ImeMode::English);
+    }
+
+    #[test]
+    fn workspace_layout_icons() {
+        assert_eq!(WorkspaceLayout::Tiling.icon(), "\u{f0570}");
+        assert_eq!(WorkspaceLayout::Floating.icon(), "\u{f0614}");
+        assert_eq!(WorkspaceLayout::Scrolling.icon(), "\u{f0db}");
     }
 
     #[test]

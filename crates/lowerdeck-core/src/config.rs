@@ -37,6 +37,8 @@ pub struct Config {
     pub main_output: String,
     pub terminal: String,
     pub menu_command: String,
+    /// Gear button on the deck: Omarchy's Setup menu (aliases: settings).
+    pub settings_command: String,
     /// Prefix that reaches the running Omarchy shell (Quickshell) over IPC;
     /// `{shell}` in the commands below expands to it. `omarchy-shell` itself
     /// needs `socat`, which Omarchy on the Duo doesn't ship, so call `qs ipc`.
@@ -60,8 +62,8 @@ impl Default for Config {
             height: 0.0,
             candidate_bar_height: 40.0,
             font_family: "JetBrainsMono Nerd Font".to_string(),
-            font_size: 18.0,
-            small_font_size: 13.0,
+            font_size: 20.0,
+            small_font_size: 14.0,
             font_weight: 600,
             gap: 5.0,
             corner_radius: 6.0,
@@ -84,6 +86,8 @@ impl Default for Config {
             main_output: "DSI-1".to_string(),
             terminal: "omarchy-launch-terminal 2>/dev/null || alacritty".to_string(),
             menu_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"root\"}'".to_string(),
+            settings_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"setup\"}'"
+                .to_string(),
             omarchy_shell: "qs ipc -n -p \"${OMARCHY_PATH:-/usr/share/omarchy}/shell\" call --"
                 .to_string(),
             apps_command: "{shell} omarchy.dock apps".to_string(),
@@ -152,8 +156,8 @@ mod tests {
         assert_eq!(config.height, 0.0);
         assert_eq!(config.candidate_bar_height, 40.0);
         assert_eq!(config.font_family, "JetBrainsMono Nerd Font");
-        assert_eq!(config.font_size, 18.0);
-        assert_eq!(config.small_font_size, 13.0);
+        assert_eq!(config.font_size, 20.0);
+        assert_eq!(config.small_font_size, 14.0);
         assert_eq!(config.font_weight, 600);
         assert_eq!(config.gap, 5.0);
         assert_eq!(config.corner_radius, 6.0);

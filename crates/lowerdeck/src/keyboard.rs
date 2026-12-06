@@ -16,7 +16,7 @@ use lowerdeck_core::state::{KeyboardState, Output};
 use lowerdeck_core::theme::{Theme, ThemeWatcher};
 use lowerdeck_core::visibility::Visibility;
 use lowerdeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
-use lowerdeck_core::deck::{deck_layout, DeckLayout, DeckView};
+use lowerdeck_core::deck::{deck_layout_with_tile, DeckLayout, DeckView};
 use lowerdeck_core::trackpad::{Gesture, PadButton, PadConfig};
 use lowerdeck_vk::{VirtualKeyboard, VirtualPointer};
 
@@ -68,9 +68,10 @@ pub struct Keyboard {
     pub full: bool,
     pub height: f32,
     pub deck: Option<DeckLayout>,
+    /// Label currently drawn on the Pad view's workspace-layout button.
+    deck_tile_label: Option<String>,
     pub active_ws: Option<u8>,
     pub status: lowerdeck_core::status::Status,
-    pub hold_drag: bool,
     pub font_scale: f32,
     pub visibility: Visibility,
     keys_height: f32,
@@ -150,9 +151,9 @@ impl Keyboard {
             full,
             height: 0.0,
             deck: None,
+            deck_tile_label: None,
             active_ws: None,
             status: Default::default(),
-            hold_drag: false,
             font_scale,
             visibility: Visibility::Shown,
             keys_height: 0.0,
@@ -281,6 +282,7 @@ impl Keyboard {
                 while let Ok(st) = st_rx.recv().await {
                     let _ = this.update(cx, |this, cx| {
                         this.status = st;
+                        this.refresh_deck();
                         cx.notify();
                     });
                 }
@@ -324,12 +326,33 @@ impl Keyboard {
             return;
         }
         let view = self.deck_view();
+        let label = self
+            .status
+            .layout
+            .unwrap_or(lowerdeck_core::status::WorkspaceLayout::Tiling)
+            .icon()
+            .to_string();
         let stale = match &self.deck {
-            Some(d) => d.view != view || (d.width - self.width).abs() > 0.5 || (d.height - self.height).abs() > 0.5,
+            Some(d) => {
+                d.view != view
+                    || (d.width - self.width).abs() > 0.5
+                    || (d.height - self.height).abs() > 0.5
+            }
             None => true,
-        };
+        } || self.deck_tile_label.as_deref() != Some(label.as_str());
         if stale {
-            self.deck = Some(deck_layout(self.width, self.height, view));
+            // Hug the label ("floating", "scrolling", ...) instead of a fixed
+            // 72px slot; deck_layout_with_tile clamps before the status icons.
+            let label_width =
+                label.chars().count() as f32 * (self.small_font_px() * 0.62) + 16.0;
+            let tile_width = label_width.max(0.0898 * self.width);
+            self.deck = Some(deck_layout_with_tile(
+                self.width,
+                self.height,
+                view,
+                Some(tile_width),
+            ));
+            self.deck_tile_label = Some(label);
         }
     }
 
@@ -535,6 +558,9 @@ impl Keyboard {
                 Output::Key { .. } | Output::Modifiers { .. } | Output::Text(_) => {}
                 Output::ImeToggle => {
                     do_push = false;
+                    // The label must not wait for the 5s status poll.
+                    self.status.ime = self.status.ime.toggle();
+                    cx.notify();
                     if let Err(e) =
                         std::process::Command::new("fcitx5-remote").arg("-t").spawn()
                     {
@@ -656,6 +682,8 @@ impl Keyboard {
                                     | Output::Text(_) => {}
                                     Output::ImeToggle => {
                                         do_push = false;
+                                        this.status.ime = this.status.ime.toggle();
+                                        cx.notify();
                                         if let Err(e) = std::process::Command::new(
                                             "fcitx5-remote",
                                         )

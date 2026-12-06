@@ -59,7 +59,7 @@ impl StripItem {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum RoundButton {
     Mic,
-    Move,
+    Settings,
     Keyboard,
     Close,
     /// Top-right button in the keys view: switches to the pad view.
@@ -70,7 +70,7 @@ impl RoundButton {
     pub fn label(self) -> &'static str {
         match self {
             RoundButton::Mic => "\u{f036c}",
-            RoundButton::Move => "\u{f004e}",
+            RoundButton::Settings => "\u{f0493}",
             RoundButton::Keyboard => "\u{f030c}",
             RoundButton::Close => "\u{f0156}",
             RoundButton::ToPad => "\u{f07f8}",
@@ -137,6 +137,17 @@ fn centered_square(cx: f32, cy: f32, d: f32) -> Rect {
 }
 
 pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
+    deck_layout_with_tile(width, height, view, None)
+}
+
+/// `tile_width` sizes the workspace-layout button to its label; it is clamped
+/// so the button can never reach the status icons on the right.
+pub fn deck_layout_with_tile(
+    width: f32,
+    height: f32,
+    view: DeckView,
+    tile_width: Option<f32>,
+) -> DeckLayout {
     let w = width;
     let h = height;
     let strip = Rect {
@@ -194,7 +205,7 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                     centered_square(0.0732 * w, 0.7487 * h, d),
                 ),
                 (
-                    RoundButton::Move,
+                    RoundButton::Settings,
                     centered_square(0.0732 * w, 0.9115 * h, d),
                 ),
                 (
@@ -252,12 +263,13 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
                 ));
             }
 
+            let tile_max = (0.6768 - 0.508 - 0.01) * w;
             strip_items.push((
                 StripItem::Tile,
                 Rect {
                     x: 0.508 * w,
                     y: strip.y,
-                    w: 0.0898 * w,
+                    w: tile_width.unwrap_or(0.0898 * w).clamp(0.0, tile_max),
                     h: strip.h,
                 },
             ));
@@ -290,23 +302,22 @@ pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
             };
 
             let d = 0.1146 * h;
-            let close_cx = 0.9395 * w;
             let rounds = vec![
                 (
                     RoundButton::Mic,
-                    centered_square(0.0605 * w, 0.7917 * h, d),
+                    centered_square(0.0732 * w, 0.7487 * h, d),
                 ),
                 (
-                    RoundButton::Move,
-                    centered_square(0.0605 * w, 0.9271 * h, d),
+                    RoundButton::Settings,
+                    centered_square(0.0732 * w, 0.9115 * h, d),
                 ),
                 (
                     RoundButton::Keyboard,
-                    centered_square(close_cx, 0.7917 * h, d),
+                    centered_square(0.9248 * w, 0.7487 * h, d),
                 ),
                 (
                     RoundButton::Close,
-                    centered_square(close_cx, 0.9271 * h, d),
+                    centered_square(0.9248 * w, 0.9115 * h, d),
                 ),
             ];
 
@@ -436,12 +447,18 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_pad_rounds_share_the_same_size() {
+    fn keys_and_pad_rounds_line_up() {
         let keys = deck_layout(800.0, 600.0, DeckView::Keys);
         let pad = deck_layout(800.0, 600.0, DeckView::Pad);
-        for btn in [RoundButton::Mic, RoundButton::Move, RoundButton::Close] {
+        for btn in [
+            RoundButton::Mic,
+            RoundButton::Settings,
+            RoundButton::Close,
+        ] {
             let k = round(&keys, btn);
             let p = round(&pad, btn);
+            assert!(approx(k.x, p.x), "{btn:?} x {} vs {}", k.x, p.x);
+            assert!(approx(k.y, p.y), "{btn:?} y {} vs {}", k.y, p.y);
             assert!(approx(k.w, p.w), "{btn:?} width {} vs {}", k.w, p.w);
             assert!(approx(k.h, p.h), "{btn:?} height {} vs {}", k.h, p.h);
         }
@@ -571,6 +588,37 @@ mod tests {
         // Nerd Fonts 3.5.1 `nf-md-trackpad` (U+F07F8), the closest trackpad
         // glyph the Omarchy icon fonts ship (Lucide is not in Nerd Fonts).
         assert_eq!(RoundButton::ToPad.label(), "\u{f07f8}");
+    }
+
+    #[test]
+    fn tile_button_width_follows_its_label() {
+        let tile = |l: &DeckLayout| {
+            l.strip_items
+                .iter()
+                .find(|(it, _)| *it == StripItem::Tile)
+                .unwrap()
+                .1
+        };
+        let icon_x = |l: &DeckLayout| {
+            l.strip_items
+                .iter()
+                .find(|(it, _)| *it == StripItem::Display)
+                .unwrap()
+                .1
+                .x
+        };
+
+        let narrow = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(60.0));
+        let wide = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(120.0));
+        assert!(approx(tile(&narrow).w, 60.0));
+        assert!(approx(tile(&wide).w, 120.0));
+        assert!(approx(icon_x(&narrow), icon_x(&wide)));
+
+        let huge = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(1000.0));
+        assert!(
+            tile(&huge).x + tile(&huge).w <= icon_x(&huge) - 0.005 * 800.0,
+            "tile button must stop before the status icons"
+        );
     }
 
     #[test]

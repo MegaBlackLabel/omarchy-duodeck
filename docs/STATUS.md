@@ -151,14 +151,16 @@ Not done; no packages installed.
 - 検証: uinput 仮想タッチ（`lowerdeck-vtouch` を DP-1 に実行時マップ）で touch#1 が `mode Pad`、⌨ タップ後 `mode Keys`、右上のトラックパッドアイコン後 `mode Pad`。core 102 tests + app 7 tests pass。バイナリ sha256 `27fe8437a5f87f9a707b8c2a4134c88450f73d0221860c44fb971b14aae7f4b8`。
 
 ## Deck UI 2 (2026-12-07 00:50 JST)
-- Pad モード: ⌨ を ✕ の上に戻した（右下の同じ列）。
+- Pad モード: ⌨ を ✕ の上に戻した（右下の同じ列）。Mic / 設定 / ✕ は Keys と Pad で同じ座標に揃えた。
+- 戻る（Move / Hold）ボタンを歯車の設定ボタンへ変更。押すと `omarchy.menu` の `setup`（設定）サブメニューを DSI-1 に開く（`settings_command` で差し替え可）。Hold ドラッグは削除、タップ＆ドラッグは残る。
 - Pad の Tile ボタンは現在のワークスペースレイアウト（tiling / floating / scrolling）を表示し、押すと `omarchy-hyprland-workspace-layout-toggle` で循環。押下時にローカルで次のモードへ進め、5秒ポーリングで実状態に追従。デッキのタッチでフォーカスが DP-1 に移るため、toggle の前に DSI-1 へフォーカスする（`run_on_main`）。
 - Proxy（`StripItem::Link`）を削除。ステータスアイコンは右寄せのまま。
-- キー文字を拡大: 既定 `font-size 18` / `small-font-size 13`（旧 16/12）。フルスクリーンは `full-font-scale 1.4` で 25.2 / 18.2 px。
+- キー文字を拡大: 既定 `font-size 20` / `small-font-size 14`（旧 16/12）。フルスクリーンは `full-font-scale 1.4` で 28 / 19.6 px。
 - キーボードモードと Pad モードの丸ボタン（Mic / Move / Close）を同じ直径 `0.1146h` に統一。
-- Pad 帯のワークスペース 1–5 は非選択時も枠付き（ボタン形状）にした。
-- 「あ」キーは fcitx5 の状態に連動: `fcitx5-remote` が 2（active / mozc）なら `あ`、それ以外は `en`。押下時に即時反転し、5秒ポーリングで補正。
-- 検証: core 106 tests pass。uinput で Tile 押下 → `omarchy-hyprland-workspace-layout-current` が dwindle→floating（DSI-1 のワークスペース）、「あ」押下 → `fcitx5-remote` が 1→2（keyboard-us→mozc）。デプロイ 2026-12-07 01:03 JST、sha256 `41abe6c48eea40d32ca619e8eb7514ad4f768ec3b16e1b46cd384649a31dcc02`、NRestarts 0。
+- Pad 帯のワークスペース 1–5 は非選択時も塗り＋枠付き（ボタン形状）にした。
+- Tile ボタンはアイコン表示（Lucide 相当: tiling=`md-view_grid` U+F0570、floating=`md-application_outline` U+F0614、scrolling=`fa-columns` U+F0DB）。Lucide は Nerd Fonts に無いため近似。幅はアイコン1文字分（`deck_layout_with_tile` で最小幅）。
+- 「あ」キーは fcitx5 の状態に連動: `fcitx5-remote` が 2（active / mozc）なら `あ`、それ以外は `en`。押下時にラベルを即時反転し（5秒ポーリングを待たない）、5秒ポーリングで実状態に補正。
+- 検証: core 108 tests pass。uinput で Tile 押下 → `omarchy-hyprland-workspace-layout-current` が dwindle→floating（DSI-1 のワークスペース）、「あ」押下 → `fcitx5-remote` が 1→2（keyboard-us→mozc）。デプロイ 2026-12-07 02:08 JST、sha256 `eee15171c3a28539454b1718ce00a449a0415698f4d18df0e6ea29b9c6e4954a`、NRestarts 0。目視確認用に grim を導入し、DP-1/DSI-1 のスクショで Pad（1–5 のボタン、レイアウトアイコン、Mic/歯車/⌨/✕ の位置）と Keys（同座標、20/14px、「あ」→タップ→「en」即時反映）を確認。
 - Omarchy のテキストサイズは 16px（`~/.config/omarchy/shell.toml` の `[font] base-size = 16`、GTK factor 1.3636）。omarchy-duolite の `overlay/alarm/` に同梱。
 
 ## パネルで Deck が blink する件 / no dismiss twin on DP-1 (2026-12-07 00:30 JST)

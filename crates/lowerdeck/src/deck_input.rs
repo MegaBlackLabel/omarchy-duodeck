@@ -6,7 +6,6 @@ use gpui::Context;
 use lowerdeck_core::deck::{deck_hit, DeckHit, RoundButton, StripItem, Tile};
 use lowerdeck_core::keys::{Modifier, Named};
 use lowerdeck_core::layout::KeyAction;
-use lowerdeck_core::trackpad::{Button, PointerOut};
 
 use crate::keyboard::{Keyboard, Mode};
 use crate::pad::PadTarget;
@@ -142,6 +141,7 @@ impl Keyboard {
             StripItem::Tile => {
                 if let Some(layout) = self.status.layout {
                     self.status.layout = Some(layout.next());
+                    self.refresh_deck();
                 }
                 // A deck touch moves focus to DP-1; the toggle must act on the
                 // main monitor's workspace, not the deck's empty one.
@@ -164,10 +164,9 @@ impl Keyboard {
 
     fn round_action(&mut self, b: RoundButton) {
         match b {
-            RoundButton::Move => {
-                self.hold_drag = !self.hold_drag;
-                let pressed = self.hold_drag;
-                self.emit_pointer(vec![PointerOut::Button { button: Button::Left, pressed }]);
+            RoundButton::Settings => {
+                let cmd = self.config.settings_command.clone();
+                self.run_on_main("settings", &cmd, None);
             }
             RoundButton::Close => crate::hypr::dispatch("hl.dsp.window.close()"),
             RoundButton::Mic => {

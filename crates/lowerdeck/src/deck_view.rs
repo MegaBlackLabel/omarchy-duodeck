@@ -38,7 +38,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         border = Some(k.theme.key_toggled_border.to_u32_rgba());
                         fg = k.theme.accent.to_u32_rgba();
                     } else {
-                        bg = k.theme.key_fill.to_u32_rgba();
+                        bg = k.theme.key_fill_pressed.to_u32_rgba();
                         border = Some(k.theme.key_border.to_u32_rgba());
                         fg = k.theme.text.to_u32_rgba();
                     }
@@ -117,12 +117,11 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         .child("\u{e900}");
                 }
                 None if matches!(item, StripItem::Tile) => {
-                    let label = k
+                    let layout = k
                         .status
                         .layout
-                        .map(|layout| layout.label())
-                        .unwrap_or("tile");
-                    cell = cell.child(label);
+                        .unwrap_or(lowerdeck_core::status::WorkspaceLayout::Tiling);
+                    cell = cell.child(layout.icon());
                 }
                 None => cell = cell.child(item.label()),
             }
@@ -174,11 +173,6 @@ pub fn render_deck(k: &Keyboard) -> Div {
         let border: Option<u32>;
         let fg: u32;
         match btn {
-            RoundButton::Move if k.hold_drag => {
-                bg = k.theme.key_toggled.to_u32_rgba();
-                border = Some(k.theme.key_toggled_border.to_u32_rgba());
-                fg = k.theme.text.to_u32_rgba();
-            }
             RoundButton::Keyboard | RoundButton::ToPad => {
                 bg = k.theme.key_fill.to_u32_rgba();
                 border = None;
