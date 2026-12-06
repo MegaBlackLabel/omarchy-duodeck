@@ -1252,11 +1252,11 @@ impl WaylandConnection {
                     // committing and log-spam forever with no visible surface.
                     let result = queue.dispatch_pending(&mut client);
                     if let Err(ref err) = result {
-                        log::error!("lowerdeck: fatal Wayland dispatch: {err}");
+                        log::error!("duodeck: fatal Wayland dispatch: {err}");
                         std::process::exit(1);
                     }
                     if let Err(err) = queue.flush() {
-                        log::error!("lowerdeck: fatal Wayland flush: {err}");
+                        log::error!("duodeck: fatal Wayland flush: {err}");
                         std::process::exit(1);
                     }
                     result

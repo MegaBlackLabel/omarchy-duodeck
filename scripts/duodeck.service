@@ -1,0 +1,15 @@
+[Unit]
+Description=Omarchy duodeck (bottom-screen keyboard)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+Restart=always
+RestartSec=1
+Environment=WAYLAND_DISPLAY=wayland-1
+Environment=RUST_LOG=info,zbus=warn,tracing=warn
+ExecStart=/bin/bash -lc 'exec "$HOME/.local/bin/duodeck" >> "$HOME/duodeck.log" 2>&1'
+
+[Install]
+WantedBy=graphical-session.target

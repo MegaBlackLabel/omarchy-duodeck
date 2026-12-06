@@ -1,4 +1,4 @@
-# omarchy-lowerdeck 設計書（Phase 1: 調査・設計のみ）
+# omarchy-duodeck 設計書（Phase 1: 調査・設計のみ）
 
 作成: 2026-12-05 (JST) / 対象: Retroid Pocket Duo Lite 下画面 DP-1 (1280x960, scale 1.6 → 論理 800x600)
 前提: Arch Linux ARM aarch64, Hyprland 0.57.2 (Omarchy 4.6 Lua), mesa 26.3.1 (Adreno 610), 現行 wvkbd v0.21 (layer-shell overlay 800x300, ns=wvkbd)
@@ -29,8 +29,8 @@
 
 ## 2. アーキテクチャ
 ```
-[lowerdeck (Rust, 1プロセス)]
- ├ UIスレッド: gpui  ── LayerShell window (namespace "lowerdeck", Overlay, anchor B|L|R,
+[duodeck (Rust, 1プロセス)]
+ ├ UIスレッド: gpui  ── LayerShell window (namespace "duodeck", Overlay, anchor B|L|R,
  │                      exclusive_zone=高さ, keyboard_interactivity=None, display_id=DP-1)
  ├ 出力スレッド: 別Wayland接続 (wayland-client) ── zwp_virtual_keyboard_v1 (keymap upload, key/modifiers)
  │                                              └ (任意) zwp_input_method_v2 は使わない＝fcitx5に譲る
@@ -131,9 +131,9 @@
   - パッドは相対移動＋加速（速さに応じて 1.1〜3.2 倍）。タップでクリック、2本指でスクロール（内容が指に付いてくる）。Hold を押してドラッグ。Close はフォーカス中のウィンドウを閉じる。
   - 変換候補はキーの上端に沿って出る。
 
-### lowerdeck での実装
+### duodeck での実装
 - `height = 0`（デフォルト）でフルスクリーン：4辺アンカー、exclusive zone −1、出力サイズいっぱい（DP-1 では 800×600）。`height > 0` を指定すると従来の下端パネル（コンパクト）になり、上バーの Pad/Keys ボタンで切り替える。
-- ジオメトリは `lowerdeck-core::deck`（純関数＋テスト）で、上記の比率をそのまま使う。
+- ジオメトリは `duodeck-core::deck`（純関数＋テスト）で、上記の比率をそのまま使う。
 - 文字サイズはフルスクリーンで `full-font-scale`（1.4）倍：キー 22px、2文字以上のラベル 17px。太さは設定値（600）。
 - 配色は abdxdev 系の既存テーマ（key_fill / key_toggled / accent）。
 - ファンクション行の配線：
@@ -144,9 +144,9 @@
 - 丸ボタン：Hold は左ボタンを押しっぱなしにするトグル。Close は `hl.dsp.window.close()`。キーボードは表示切替。
 - タイル：terminal は `terminal`（`xdg-terminal-exec`）。
 - **変換中**（Mozc の preedit や候補があるとき）は、ファンクション行を候補バーに一時的に置き換える。
-- トラックパッドは両方の表示で有効。Omarchy パネルの dismiss 層が DP-1 の Overlay で後から載るとタッチを奪うので、lowerdeck は `openlayer` を見て layer-shell を作り直し、自分を最前面に戻す。
+- トラックパッドは両方の表示で有効。Omarchy パネルの dismiss 層が DP-1 の Overlay で後から載るとタッチを奪うので、duodeck は `openlayer` を見て layer-shell を作り直し、自分を最前面に戻す。
 - **スタブ**（配置だけ）：マイク、bot、+、display/link/bluetooth/wifi/volume/battery のパネル。押すとログを出すだけ。
-- 3本指スワイプはホイール単位のスクロール（Pocket は 2本指スクロールとピンチ。lowerdeck は 2本指＝なめらかなスクロール、3本指＝段階的なスクロール）。
+- 3本指スワイプはホイール単位のスクロール（Pocket は 2本指スクロールとピンチ。duodeck は 2本指＝なめらかなスクロール、3本指＝段階的なスクロール）。
 - **Pocket との違い**：
   - L/M/R の画面ボタンはフルスクリーンでは置かない（Pocket にもない）。右クリックは2本指タップ、中クリックは3本指タップ、ドラッグは Hold かタップ＆ドラッグ（2回目の接触ではすぐ押さない。slop 内で `tap-drag-hold-ms`（既定 180）静止してから左ボタンを押し、その前に slop を超えて動いたらただのポインタ移動、すぐ離したらダブルクリック）。コンパクト表示には L/M/R ボタンがある。
   - ファンクション行の中身はフォーカス先に関係なく固定（ターミナル用のセット）。

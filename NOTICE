@@ -1,10 +1,10 @@
-omarchy-lowerdeck
+omarchy-duodeck
 =================
 
 Omarchy logo
 ------------
 The top-left button of the shortcut row draws the Omarchy mark. It is not
-bundled: lowerdeck draws glyph U+E900 ("omarchy") of the `omarchy` icon font
+bundled: duodeck draws glyph U+E900 ("omarchy") of the `omarchy` icon font
 that every Omarchy install ships at /usr/share/fonts/omarchy/omarchy.ttf --
 the same glyph Omarchy's own bar uses for its menu button
 (shell/plugins/menu/BarWidget.qml).

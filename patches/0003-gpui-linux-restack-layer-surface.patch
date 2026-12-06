@@ -7,7 +7,7 @@ index a1c06ba..f668973 100644
      }
  }
 +
-+/// omarchy-lowerdeck patch: remake a layer-shell role so the surface
++/// omarchy-duodeck patch: remake a layer-shell role so the surface
 +/// is mapped last (top) among overlay peers on its output.
 +pub mod layer_restack {
 +    use std::cell::RefCell;
@@ -42,7 +42,7 @@ index ed77695..1bc58be 100644
 -            .run(None, &mut (), |_| self.apply_pending_mode())
 -            .log_err();
 +        if let Err(err) = event_loop.run(None, &mut (), |_| self.apply_pending_mode()) {
-+            log::error!("lowerdeck: fatal event loop error: {err}");
++            log::error!("duodeck: fatal event loop error: {err}");
 +            std::process::exit(1);
 +        }
  
@@ -64,11 +64,11 @@ index 2471186..1f6bfec 100644
 +                    // committing and log-spam forever with no visible surface.
 +                    let result = queue.dispatch_pending(&mut client);
 +                    if let Err(ref err) = result {
-+                        log::error!("lowerdeck: fatal Wayland dispatch: {err}");
++                        log::error!("duodeck: fatal Wayland dispatch: {err}");
 +                        std::process::exit(1);
 +                    }
 +                    if let Err(err) = queue.flush() {
-+                        log::error!("lowerdeck: fatal Wayland flush: {err}");
++                        log::error!("duodeck: fatal Wayland flush: {err}");
 +                        std::process::exit(1);
 +                    }
 +                    result
@@ -175,7 +175,7 @@ index a1bf5da..2e60069 100644
              frame_ping,
          });
  
-+        // omarchy-lowerdeck: allow remapping the layer surface so it can
++        // omarchy-duodeck: allow remapping the layer surface so it can
 +        // be restacked above a later overlay (e.g. a dismiss twin).
 +        if is_layer_shell {
 +            let ptr = this.0.clone();

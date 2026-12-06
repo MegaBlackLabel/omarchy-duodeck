@@ -2782,7 +2782,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lowerdeck"
+name = "duodeck"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2792,14 +2792,14 @@ dependencies = [
  "gpui-pre-linux",
  "gpui-pre-platform",
  "log",
- "lowerdeck-core",
- "lowerdeck-kimpanel",
- "lowerdeck-vk",
+ "duodeck-core",
+ "duodeck-kimpanel",
+ "duodeck-vk",
  "uuid",
 ]
 
 [[package]]
-name = "lowerdeck-core"
+name = "duodeck-core"
 version = "0.1.0"
 dependencies = [
  "serde",
@@ -2807,7 +2807,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "lowerdeck-kimpanel"
+name = "duodeck-kimpanel"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -2818,12 +2818,12 @@ dependencies = [
 ]
 
 [[package]]
-name = "lowerdeck-vk"
+name = "duodeck-vk"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "log",
- "lowerdeck-core",
+ "duodeck-core",
  "memfd",
  "wayland-client",
  "wayland-protocols-misc",

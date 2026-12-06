@@ -1,12 +1,12 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/lowerdeck-core",
-    "crates/lowerdeck-vk",
-    "crates/lowerdeck-kimpanel",
-    "crates/lowerdeck",
+    "crates/duodeck-core",
+    "crates/duodeck-vk",
+    "crates/duodeck-kimpanel",
+    "crates/duodeck",
 ]
-default-members = ["crates/lowerdeck-core", "crates/lowerdeck-vk", "crates/lowerdeck-kimpanel", "crates/lowerdeck"]
+default-members = ["crates/duodeck-core", "crates/duodeck-vk", "crates/duodeck-kimpanel", "crates/duodeck"]
 
 [workspace.package]
 version = "0.1.0"

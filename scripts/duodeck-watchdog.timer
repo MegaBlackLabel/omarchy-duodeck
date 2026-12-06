@@ -1,0 +1,11 @@
+[Unit]
+Description=Check every 5s that duodeck is on DP-1
+
+[Timer]
+OnBootSec=15
+OnUnitActiveSec=5
+AccuracySec=1
+Unit=duodeck-watchdog.service
+
+[Install]
+WantedBy=timers.target

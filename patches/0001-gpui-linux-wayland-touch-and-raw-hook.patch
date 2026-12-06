@@ -7,7 +7,7 @@ index a5390e7..a1c06ba 100644
  
  pub use linux::{current_platform, linux_platform};
 +
-+/// omarchy-lowerdeck patch: raw, per-finger wl_touch events.
++/// omarchy-duodeck patch: raw, per-finger wl_touch events.
 +///
 +/// GPUI core only exposes recognized gestures (tap/long-press/drag) to
 +/// elements. An on-screen keyboard needs every finger's down/motion/up

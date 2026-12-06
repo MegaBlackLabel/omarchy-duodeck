@@ -182,7 +182,7 @@ impl WaylandSurfaceState {
 
             let mut width = f32::from(params.bounds.size.width);
             let mut height = f32::from(params.bounds.size.height);
-            // omarchy-lowerdeck patch: a surface anchored to both opposite
+            // omarchy-duodeck patch: a surface anchored to both opposite
             // edges asks for size 0 on that axis, so the compositor stretches
             // it to the output (the display bounds GPUI reports can be off
             // under fractional scaling).
@@ -929,7 +929,7 @@ impl WaylandWindow {
             frame_ping,
         });
 
-        // omarchy-lowerdeck: allow remapping the layer surface so it can
+        // omarchy-duodeck: allow remapping the layer surface so it can
         // be restacked above a later overlay (e.g. a dismiss twin).
         if is_layer_shell {
             let ptr = this.0.clone();

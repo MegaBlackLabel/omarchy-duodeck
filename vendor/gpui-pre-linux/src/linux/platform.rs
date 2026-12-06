@@ -672,7 +672,7 @@ impl Platform for LinuxPlatform {
             .take()
             .expect("App is already running");
         if let Err(err) = event_loop.run(None, &mut (), |_| self.apply_pending_mode()) {
-            log::error!("lowerdeck: fatal event loop error: {err}");
+            log::error!("duodeck: fatal event loop error: {err}");
             std::process::exit(1);
         }
 

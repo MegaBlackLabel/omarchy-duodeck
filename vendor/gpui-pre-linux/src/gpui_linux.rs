@@ -3,7 +3,7 @@ mod linux;
 
 pub use linux::{current_platform, linux_platform};
 
-/// omarchy-lowerdeck patch: raw, per-finger wl_touch events.
+/// omarchy-duodeck patch: raw, per-finger wl_touch events.
 ///
 /// GPUI core only exposes recognized gestures (tap/long-press/drag) to
 /// elements. An on-screen keyboard needs every finger's down/motion/up
@@ -48,7 +48,7 @@ pub mod raw_touch {
     }
 }
 
-/// omarchy-lowerdeck patch: map the layer surface on or off the output.
+/// omarchy-duodeck patch: map the layer surface on or off the output.
 ///
 /// Hiding keeps the surface, its renderer and the app state alive; the
 /// compositor just stops showing and hit-testing it (it is placed far below
@@ -76,7 +76,7 @@ pub mod layer_visibility {
     }
 }
 
-/// omarchy-lowerdeck patch: remake a layer-shell role so the surface
+/// omarchy-duodeck patch: remake a layer-shell role so the surface
 /// is mapped last (top) among overlay peers on its output.
 pub mod layer_restack {
     use std::cell::RefCell;

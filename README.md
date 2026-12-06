@@ -1,4 +1,4 @@
-# omarchy-lowerdeck
+# omarchy-duodeck
 
 Retroid Pocket Duo / Duo Lite の下画面（2画面端末の下側）で動く、Omarchy (Hyprland) 用の画面キーボードです。
 An on-screen keyboard for Omarchy (Hyprland) that lives on the lower screen of dual-screen handhelds such as the Retroid Pocket Duo / Duo Lite.
@@ -11,8 +11,8 @@ An on-screen keyboard for Omarchy (Hyprland) that lives on the lower screen of d
 This project stands on the shoulders of others. Our deepest respect and thanks to:
 
 - **[wvkbd](https://github.com/jjsullivan5196/wvkbd)** — John Sullivan (jjsullivan5196) and all contributors (GPL-3.0).
-  lowerdeck の土台です。layer-shell + virtual-keyboard による Wayland 画面キーボードの設計を受け継いでいます。
-  The base of lowerdeck: we follow its layer-shell + virtual-keyboard architecture.
+  duodeck の土台です。layer-shell + virtual-keyboard による Wayland 画面キーボードの設計を受け継いでいます。
+  The base of duodeck: we follow its layer-shell + virtual-keyboard architecture.
 - **[omarchy-onscreen-keyboard](https://github.com/abdxdev/omarchy-onscreen-keyboard)** — abdxdev (MIT).
   配色とデザイン（Omarchy テーマに追従するキーの塗り・枠・アクセント）の元です。
   The source of our colors and visual design (theme-following key fills, borders and accents).
@@ -26,7 +26,7 @@ This project stands on the shoulders of others. Our deepest respect and thanks t
 ## 仕組み / How it works
 
 ```
-touch (DP-1) ─▶ lowerdeck (GPUI layer-shell window, no keyboard focus)
+touch (DP-1) ─▶ duodeck (GPUI layer-shell window, no keyboard focus)
                    │ zwp_virtual_keyboard_v1
                    ▼
                Hyprland ─▶ fcitx5 + Mozc (input-method-v2) ─▶ app (text-input-v3)
@@ -44,12 +44,12 @@ touch (DP-1) ─▶ lowerdeck (GPUI layer-shell window, no keyboard focus)
 
 ```sh
 # toolchain: Rust 1.100 (see rust-toolchain.toml)
-cargo test -p lowerdeck-core          # pure logic, runs anywhere
-cargo build --release -p lowerdeck    # GPUI app (needs wayland/xkbcommon/fontconfig/vulkan dev libs)
+cargo test -p duodeck-core          # pure logic, runs anywhere
+cargo build --release -p duodeck    # GPUI app (needs wayland/xkbcommon/fontconfig/vulkan dev libs)
 # cross build for the Duo (aarch64), Debian host:
 #   apt install gcc-aarch64-linux-gnu libxkbcommon-dev:arm64 libwayland-dev:arm64 libfontconfig-dev:arm64 libfreetype-dev:arm64 ...
 #   PKG_CONFIG_ALLOW_CROSS=1 PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig \
-#   cargo build --release -p lowerdeck --target aarch64-unknown-linux-gnu
+#   cargo build --release -p duodeck --target aarch64-unknown-linux-gnu
 ```
 
 ## Credits
