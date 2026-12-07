@@ -36,6 +36,8 @@ pub struct Config {
     pub full_font_scale: f32,
     pub main_output: String,
     pub terminal: String,
+    /// Prefix used to launch `Terminal=true` desktop entries.
+    pub terminal_command: String,
     pub menu_command: String,
     /// Gear button on the deck: Omarchy's Setup menu (aliases: settings).
     pub settings_command: String,
@@ -43,7 +45,6 @@ pub struct Config {
     /// `{shell}` in the commands below expands to it. `omarchy-shell` itself
     /// needs `socat`, which Omarchy on the Duo doesn't ship, so call `qs ipc`.
     pub omarchy_shell: String,
-    pub apps_command: String,
     pub bot_command: String,
     pub mic_command: String,
     /// Shown when the battery icon is tapped. Defaults to Omarchy's power panel; `omarchy-notification-battery` is a fallback if the panel is unavailable.
@@ -85,12 +86,12 @@ impl Default for Config {
             full_font_scale: 1.4,
             main_output: "DSI-1".to_string(),
             terminal: "omarchy-launch-terminal 2>/dev/null || alacritty".to_string(),
+            terminal_command: "alacritty -e".to_string(),
             menu_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"root\"}'".to_string(),
             settings_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"setup\"}'"
                 .to_string(),
             omarchy_shell: "qs ipc -n -p \"${OMARCHY_PATH:-/usr/share/omarchy}/shell\" call --"
                 .to_string(),
-            apps_command: "{shell} omarchy.dock apps".to_string(),
             bot_command: "omarchy-agent --pick".to_string(),
             mic_command: "omarchy-dictation toggle".to_string(),
             battery_command: "{shell} shell toggle omarchy.power '{}'".to_string(),

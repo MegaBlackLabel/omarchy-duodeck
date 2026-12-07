@@ -3,6 +3,8 @@
 //! Touch routing for the full-screen deck (Omarchy Pocket-style arrangement).
 
 use gpui::Context;
+use duodeck_core::apps::{self, AppEntry};
+use duodeck_core::bar;
 use duodeck_core::deck::{deck_hit, DeckHit, RoundButton, StripItem, Tile};
 use duodeck_core::keys::{Modifier, Named};
 use duodeck_core::layout::KeyAction;
@@ -23,6 +25,11 @@ impl Keyboard {
         match deck_hit(&deck, x, y) {
             DeckHit::Keys => self.on_down(id, x, y, cx),
             DeckHit::Pad => {
+                if self.picker.is_some() {
+                    // The picker covers the trackpad: gaps swallow the touch.
+                    self.pad_fingers.insert(id, PadTarget::Ignored);
+                    return;
+                }
                 self.pad_fingers.insert(id, PadTarget::Surface);
                 let t = self.now_ms();
                 let outs = self.gesture.down(id, x, y, t);
@@ -50,9 +57,50 @@ impl Keyboard {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
                 self.round_action(b);
             }
+            DeckHit::Bar(index) => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                self.bar_action(index);
+            }
             DeckHit::Tile(t) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
                 self.tile_action(t);
+            }
+            DeckHit::Unpin(index) => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                if index < self.pinned.len() {
+                    self.pinned.remove(index);
+                    crate::app_store::save_pinned(&self.pinned);
+                    self.refresh_deck();
+                }
+            }
+            DeckHit::App(index) => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                if let Some(entry) = self.page_app(index).cloned() {
+                    self.launch_app(&entry);
+                    self.picker = None;
+                    self.refresh_deck();
+                }
+            }
+            DeckHit::AppPin(index) => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                if let Some(id) = self.page_app(index).map(|entry| entry.id.clone()) {
+                    self.toggle_pin(&id);
+                }
+            }
+            DeckHit::PagePrev => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                if let Some(page) = self.picker {
+                    self.picker = Some(page.saturating_sub(1));
+                    self.refresh_deck();
+                }
+            }
+            DeckHit::PageNext => {
+                self.pad_fingers.insert(id, PadTarget::Ignored);
+                if let Some(page) = self.picker {
+                    let last = self.picker_pages().saturating_sub(1);
+                    self.picker = Some((page + 1).min(last));
+                    self.refresh_deck();
+                }
             }
             DeckHit::StripEmpty | DeckHit::None => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
@@ -151,15 +199,44 @@ impl Keyboard {
                     None,
                 )
             }
-            StripItem::Display => self.run_on_main("display", &self.config.panel_command.clone(), Some("omarchy.monitor")),
-            StripItem::Wifi => self.run_on_main("wifi", &self.config.panel_command.clone(), Some("omarchy.network")),
-            StripItem::Bluetooth => self.run_on_main("bluetooth", &self.config.panel_command.clone(), Some("omarchy.bluetooth")),
-            StripItem::Volume => self.run_on_main("volume", &self.config.panel_command.clone(), Some("omarchy.audio")),
-            StripItem::Battery => {
-                let cmd = self.config.battery_command.clone();
-                self.run_on_main("battery", &cmd, None)
-            }
         }
+    }
+
+    /// A mirrored bar icon opens the same Omarchy panel the bar does; the
+    /// power icon keeps the battery notification fallback.
+    fn bar_action(&mut self, index: usize) {
+        let Some(id) = self.bar.get(index).cloned() else {
+            return;
+        };
+        if id == "omarchy.power" {
+            let cmd = self.config.battery_command.clone();
+            self.run_on_main("battery", &cmd, None);
+            return;
+        }
+        match bar::panel(&id) {
+            Some(panel) => {
+                let cmd = self.config.panel_command.clone();
+                self.run_on_main(&id, &cmd, Some(panel));
+            }
+            None => log::info!("duodeck: bar icon {id}: no panel to open"),
+        }
+    }
+
+    fn toggle_pin(&mut self, id: &str) {
+        if apps::toggle_pinned(&mut self.pinned, id) {
+            crate::app_store::save_pinned(&self.pinned);
+            self.refresh_deck();
+        } else {
+            log::info!(
+                "duodeck: pinned list is full ({}), {id} not added",
+                apps::MAX_PINNED
+            );
+        }
+    }
+
+    fn launch_app(&mut self, entry: &AppEntry) {
+        let cmd = apps::launch(entry, &self.config.terminal_command);
+        self.run_on_main("app", &cmd, None);
     }
 
     fn round_action(&mut self, b: RoundButton) {
@@ -179,21 +256,21 @@ impl Keyboard {
 
     fn tile_action(&mut self, t: Tile) {
         match t {
-            Tile::Terminal => {
-                let c = self.config.terminal.clone();
-                self.run_on_main("terminal", &c, None);
+            Tile::App(index) => {
+                if let Some(id) = self.pinned.get(index).cloned() {
+                    match self.app_by_id(&id).cloned() {
+                        Some(entry) => self.launch_app(&entry),
+                        None => log::warn!("duodeck: pinned app {id} is gone"),
+                    }
+                }
             }
             Tile::Plus => {
-                let c = self.config.apps_command.clone();
-                self.run_on_main("apps", &c, None);
+                self.picker = Some(0);
+                self.refresh_deck();
             }
-            Tile::Bot => {
-                let c = self.config.bot_command.clone();
-                if c.trim().is_empty() {
-                    log::info!("duodeck: bot tile: no bot-command configured");
-                } else {
-                    self.run_on_main("bot", &c, None);
-                }
+            Tile::Check => {
+                self.picker = None;
+                self.refresh_deck();
             }
         }
     }

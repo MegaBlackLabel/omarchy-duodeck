@@ -219,3 +219,30 @@ Not done; no packages installed.
 3. Hide/show (signals + input-method activate), long-press preview.
 4. Japanese end-to-end with fcitx5 + Mozc; tune the candidate bar.
 5. PKGBUILD / fold into omarchy-duolite image.
+
+## バーのトレイミラーとアプリピッカー / Bar mirror & app picker (2026-12-07 JST)
+
+### 右上アイコン = 上バーの固定アイコン / Mirrored bar icons
+- Pad ビューの右上は、固定の Display/Bluetooth/Wifi/Volume/Battery ではなく **上バー `bar.layout.right` のウィジェット** を出す。`status_watch` が `~/.config/omarchy/shell.json` を読み（`bar::parse_right`）、`omarchy.tray`（ドロワーのシェブロン）と `omarchy.camera`（カメラ使用中だけ出る）を除外、`omarchy.keyboard-layout` は `hyprctl devices -j` のレイアウトが2つ以上のときだけ、`omarchy.mv7plus` は `wpctl status` に MV7 があるときだけ表示し、**右端6個**を残す（`bar::visible_ids`）。
+- グリフは `bar::glyph`（agents, Bluetooth, MV7+/mic, audio, network, monitor, power、未知は設定ギア）。バッテリーは残量グリフ＋% のサブ行、network/Bluetooth/audio は従来のサブ行を維持。
+- タップはバーと同じパネルを `panel-command`（`{panel}` 展開）で開く。power だけ `battery-command`。
+- 今日の Duo の並び（tray / camera 非表示 / keyboard-layout 非表示 / agents / bluetooth / mv7plus 非表示 / audio / network / monitor / power）では **agents, bluetooth, audio, network, monitor, power** の6個。0.6768–0.9894 の幅を6分割して各38px、タップ可能。
+- 6個を超える設定では右端優先で切る（power を残す）。
+
+### `+` = アプリピッカー / App picker
+- `+` タイルは `omarchy.dock apps` の代わりに **デッキ内ピッカー** を開く。トラックパッド面を2列グリッド（1ページ6行＝12個、超えるとページ矢印）で置き換える。
+- 一覧はインストール済み `*.desktop`（`$XDG_DATA_HOME`, `$XDG_DATA_DIRS`, `~/.local/share/applications`）。NoDisplay/Hidden を除外し、ヘルパー（`app_store::SKIP_IDS`: gcr-prompter, Xwayland, pinentry, Quickshell, fcitx5 本体/ラッパー）を落とし、同名は1つ、名前順。先頭は `builtin:terminal` と `builtin:agent`（従来の2タイル）。
+- 各行はアイコン名から決めたグリフ（Alacritty/Htop/mpv/Fcitx/Voxtype など、未知は頭文字）＋名前（幅に合わせて `…`）＋右端のピン。行タップで DSI-1 に起動、`Terminal=true` は `terminal-command`（既定 `alacritty -e`）経由。
+- 下中央は **ピン留めリスト**: 最大6個＋`+`（ピッカー閉）/`✓`（開）。ピッカー表示中は各タイル右上に `×` バッジが出て、押すとピン解除。
+- 保存先 `~/.config/omarchy-duodeck/pinned.toml`（`apps = [...]`）、既定は `builtin:terminal`, `builtin:agent`。7個目は拒否してログのみ。
+- 設定キー `apps-command` は削除（ピッカーが置き換え）。
+
+### 検証 / Verification (2026-12-07 09:43 JST Asia/Tokyo)
+- `cargo test -p duodeck-core`: **130 tests pass**（bar 9 / apps 9 / deck の新レイアウト群を含む）。aarch64 cross build（zx01, release）: `duodeck` 26 MB。
+- 実機 sha256 `181f3896846d1398d9b27bb9667c670c84b21264999c5e4469d8dd8bf9a47d94`（バックアップ `~/.local/bin/duodeck.bak-pre-picker`）。サービス active。
+- uinput 仮想タッチ `duodeck-vtouch` を `hyprctl eval 'hl.device({ name = "duodeck-vtouch", output = "DP-1" })'` で実行時マップ（ディスク未書き込み）して操作:
+  - Pad 起動時: 右上6アイコン、下中央 Terminal / Agent / ＋。
+  - ＋ タップ → ピッカー（2列・6行、ピンは Terminal/Agent が accent）→ Fcitx 5 Configuration のピンをタップ → 下中央が3タイル＋✓、Fcitx のピンが accent。
+  - `×` タップ → 2タイルに戻る。`✓` タップ → トラックパッド＋ヒントに戻る。
+  - ミラーした audio アイコンをタップ → DSI-1 に `オーディオ` パネル、DP-1 の dismiss をタップで閉じてデッキ復帰。
+- 目視スクショ（DP-1/DSI-1, grim）で確認。ピッカーの名前は幅で `…` 切り、行からはみ出さない。

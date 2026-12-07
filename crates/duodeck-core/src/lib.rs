@@ -11,3 +11,6 @@ pub mod trackpad;
 pub mod deck;
 pub mod status;
 pub mod visibility;
+
+pub mod bar;
+pub mod apps;

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use crate::apps::MAX_PINNED;
+use crate::bar::MAX_ICONS;
 use crate::layout::Rect;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -19,11 +21,6 @@ pub enum StripItem {
     CtrlR,
     Workspace(u8),
     Tile,
-    Display,
-    Bluetooth,
-    Wifi,
-    Volume,
-    Battery,
 }
 
 impl StripItem {
@@ -47,11 +44,6 @@ impl StripItem {
             StripItem::Workspace(9) => "9",
             StripItem::Workspace(_) => "?",
             StripItem::Tile => "tile",
-            StripItem::Display => "\u{f0379}",
-            StripItem::Bluetooth => "\u{f00af}",
-            StripItem::Wifi => "\u{f05a9}",
-            StripItem::Volume => "\u{f057e}",
-            StripItem::Battery => "\u{f0079}",
         }
     }
 }
@@ -86,19 +78,53 @@ pub fn deck_hint(view: DeckView) -> &'static str {
     }
 }
 
+/// Bottom-centre tiles: one per pinned app, then the picker opener (or the
+/// check that closes the picker).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tile {
-    Terminal,
-    Bot,
+    App(usize),
     Plus,
+    Check,
 }
 
 impl Tile {
     pub fn label(self) -> &'static str {
         match self {
-            Tile::Terminal => "\u{f018d}",
-            Tile::Bot => "\u{f06a9}",
+            Tile::App(_) => "",
             Tile::Plus => "+",
+            Tile::Check => "\u{2713}",
+        }
+    }
+}
+
+/// How many app rows fit per picker page (two columns wide).
+pub const APP_ROWS_PER_PAGE: usize = 6;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DeckOptions {
+    /// Width of the workspace-layout button; it follows its label.
+    pub tile_width: Option<f32>,
+    /// Bar widgets mirrored into the strip's right end.
+    pub bar_icons: usize,
+    /// Pinned apps shown as tiles.
+    pub pinned: usize,
+    /// The app picker replaces the trackpad surface.
+    pub picker: bool,
+    /// Apps on the current picker page (drives how many rows exist).
+    pub app_rows: usize,
+    /// More than one page of apps.
+    pub pager: bool,
+}
+
+impl Default for DeckOptions {
+    fn default() -> Self {
+        Self {
+            tile_width: None,
+            bar_icons: 0,
+            pinned: 0,
+            picker: false,
+            app_rows: 0,
+            pager: false,
         }
     }
 }
@@ -110,20 +136,36 @@ pub struct DeckLayout {
     pub height: f32,
     pub strip: Rect,
     pub strip_items: Vec<(StripItem, Rect)>,
+    /// Mirrored bar widgets, `(index into the bar list, rect)`.
+    pub bar_icons: Vec<(usize, Rect)>,
     pub keys: Option<Rect>,
     pub pad: Rect,
     pub rounds: Vec<(RoundButton, Rect)>,
     pub tiles: Vec<(Tile, Rect)>,
+    /// Unpin badges over the pinned tiles, `(pinned index, rect)`.
+    pub unpins: Vec<(usize, Rect)>,
+    /// Picker rows, `(index on the page, rect)`.
+    pub app_rows: Vec<(usize, Rect)>,
+    /// Pin buttons inside the picker rows.
+    pub app_pins: Vec<(usize, Rect)>,
+    /// Previous/next page buttons below the picker grid.
+    pub pager: Option<(Rect, Rect)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeckHit {
     Strip(StripItem),
     StripEmpty,
+    Bar(usize),
     Keys,
     Pad,
     Round(RoundButton),
     Tile(Tile),
+    Unpin(usize),
+    App(usize),
+    AppPin(usize),
+    PagePrev,
+    PageNext,
     None,
 }
 
@@ -137,16 +179,14 @@ fn centered_square(cx: f32, cy: f32, d: f32) -> Rect {
 }
 
 pub fn deck_layout(width: f32, height: f32, view: DeckView) -> DeckLayout {
-    deck_layout_with_tile(width, height, view, None)
+    deck_layout_opts(width, height, view, &DeckOptions::default())
 }
 
-/// `tile_width` sizes the workspace-layout button to its label; it is clamped
-/// so the button can never reach the status icons on the right.
-pub fn deck_layout_with_tile(
+pub fn deck_layout_opts(
     width: f32,
     height: f32,
     view: DeckView,
-    tile_width: Option<f32>,
+    options: &DeckOptions,
 ) -> DeckLayout {
     let w = width;
     let h = height;
@@ -158,6 +198,12 @@ pub fn deck_layout_with_tile(
     };
 
     let mut strip_items: Vec<(StripItem, Rect)> = Vec::new();
+    let mut bar_icons: Vec<(usize, Rect)> = Vec::new();
+    let mut tiles: Vec<(Tile, Rect)> = Vec::new();
+    let mut unpins: Vec<(usize, Rect)> = Vec::new();
+    let mut app_rows: Vec<(usize, Rect)> = Vec::new();
+    let mut app_pins: Vec<(usize, Rect)> = Vec::new();
+    let mut pager: Option<(Rect, Rect)> = None;
 
     match view {
         DeckView::Keys => {
@@ -224,10 +270,15 @@ pub fn deck_layout_with_tile(
                 height: h,
                 strip,
                 strip_items,
+                bar_icons,
                 keys: Some(keys),
                 pad,
                 rounds,
-                tiles: Vec::new(),
+                tiles,
+                unpins,
+                app_rows,
+                app_pins,
+                pager,
             }
         }
         DeckView::Pad => {
@@ -269,29 +320,31 @@ pub fn deck_layout_with_tile(
                 Rect {
                     x: 0.508 * w,
                     y: strip.y,
-                    w: tile_width.unwrap_or(0.0898 * w).clamp(0.0, tile_max),
+                    w: options.tile_width.unwrap_or(0.0898 * w).clamp(0.0, tile_max),
                     h: strip.h,
                 },
             ));
 
-            let icons: [StripItem; 5] = [
-                StripItem::Display,
-                StripItem::Bluetooth,
-                StripItem::Wifi,
-                StripItem::Volume,
-                StripItem::Battery,
-            ];
-            for (i, item) in icons.iter().enumerate() {
-                let x = 0.6768 * w + (i as f32) * 0.0635 * w;
-                strip_items.push((
-                    *item,
-                    Rect {
-                        x,
-                        y: strip.y,
-                        w: 0.0586 * w,
-                        h: strip.h,
-                    },
-                ));
+            // Mirrored bar widgets, right-aligned so a sixth icon only makes
+            // every slot narrower.
+            let icons = options.bar_icons.min(MAX_ICONS);
+            if icons > 0 {
+                let start = 0.6768 * w;
+                let end = 0.9894 * w;
+                let icon_gap = 0.0049 * w;
+                let icon_w = (end - start - (icons as f32 - 1.0) * icon_gap) / icons as f32;
+                for i in 0..icons {
+                    let x = start + i as f32 * (icon_w + icon_gap);
+                    bar_icons.push((
+                        i,
+                        Rect {
+                            x,
+                            y: strip.y,
+                            w: icon_w,
+                            h: strip.h,
+                        },
+                    ));
+                }
             }
 
             let pad = Rect {
@@ -321,38 +374,110 @@ pub fn deck_layout_with_tile(
                 ),
             ];
 
+            // Bottom-centre row: pinned apps, then + (picker closed) or ✓
+            // (picker open); centred as a group.
+            let pinned = options.pinned.min(MAX_PINNED);
             let tw = 0.0996 * w;
             let th = 0.1146 * h;
             let ty = 0.8698 * h;
-            let tiles = vec![
-                (
-                    Tile::Terminal,
+            let tg = 0.0108 * w;
+            let count = pinned + 1;
+            let total = count as f32 * tw + (count as f32 - 1.0) * tg;
+            let x0 = (w - total) / 2.0;
+            for i in 0..pinned {
+                tiles.push((
+                    Tile::App(i),
                     Rect {
-                        x: 0.3398 * w,
+                        x: x0 + i as f32 * (tw + tg),
                         y: ty,
                         w: tw,
                         h: th,
                     },
-                ),
-                (
-                    Tile::Bot,
-                    Rect {
-                        x: 0.4502 * w,
-                        y: ty,
-                        w: tw,
-                        h: th,
-                    },
-                ),
-                (
-                    Tile::Plus,
-                    Rect {
-                        x: 0.5605 * w,
-                        y: ty,
-                        w: tw,
-                        h: th,
-                    },
-                ),
-            ];
+                ));
+            }
+            let action = if options.picker { Tile::Check } else { Tile::Plus };
+            tiles.push((
+                action,
+                Rect {
+                    x: x0 + pinned as f32 * (tw + tg),
+                    y: ty,
+                    w: tw,
+                    h: th,
+                },
+            ));
+
+            if options.picker {
+                let badge = 0.026 * w;
+                for (index, (_, rect)) in tiles.iter().enumerate().take(pinned) {
+                    unpins.push((
+                        index,
+                        Rect {
+                            x: rect.x + rect.w - badge,
+                            y: rect.y,
+                            w: badge,
+                            h: badge,
+                        },
+                    ));
+                }
+            }
+
+            if options.picker && options.app_rows > 0 {
+                let rows = options.app_rows.min(APP_ROWS_PER_PAGE);
+                let margin = 0.012 * w;
+                let gx = pad.x + margin;
+                let gw = pad.w - 2.0 * margin;
+                let pager_h = if options.pager { 0.075 * h } else { 0.0 };
+                let gy = pad.y + 0.014 * h;
+                let gh = pad.h - 0.014 * h - pager_h - 0.012 * h;
+                let col_gap = 0.012 * w;
+                let col_w = (gw - col_gap) / 2.0;
+                let row_gap = 0.008 * h;
+                let row_h =
+                    ((gh - (rows as f32 - 1.0) * row_gap) / rows as f32).min(0.105 * h);
+                let used = rows as f32 * row_h + (rows as f32 - 1.0) * row_gap;
+                let y0 = gy + (gh - used) / 2.0;
+                for row in 0..rows {
+                    for col in 0..2 {
+                        let index = row * 2 + col;
+                        let x = gx + col as f32 * (col_w + col_gap);
+                        let rect = Rect {
+                            x,
+                            y: y0 + row as f32 * (row_h + row_gap),
+                            w: col_w,
+                            h: row_h,
+                        };
+                        app_rows.push((index, rect));
+                        app_pins.push((
+                            index,
+                            Rect {
+                                x: rect.x + rect.w - 0.05 * w,
+                                y: rect.y,
+                                w: 0.05 * w,
+                                h: rect.h,
+                            },
+                        ));
+                    }
+                }
+                if options.pager {
+                    let ph = 0.05 * h;
+                    let pw = 0.12 * w;
+                    let py = y0 + used + 0.008 * h;
+                    pager = Some((
+                        Rect {
+                            x: w / 2.0 - pw - 0.01 * w,
+                            y: py,
+                            w: pw,
+                            h: ph,
+                        },
+                        Rect {
+                            x: w / 2.0 + 0.01 * w,
+                            y: py,
+                            w: pw,
+                            h: ph,
+                        },
+                    ));
+                }
+            }
 
             DeckLayout {
                 view,
@@ -360,10 +485,15 @@ pub fn deck_layout_with_tile(
                 height: h,
                 strip,
                 strip_items,
+                bar_icons,
                 keys: None,
                 pad,
                 rounds,
                 tiles,
+                unpins,
+                app_rows,
+                app_pins,
+                pager,
             }
         }
     }
@@ -375,9 +505,37 @@ pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
             return DeckHit::Round(*btn);
         }
     }
+    for (index, r) in &l.bar_icons {
+        if r.contains(x, y) {
+            return DeckHit::Bar(*index);
+        }
+    }
+    for (index, r) in &l.unpins {
+        if r.contains(x, y) {
+            return DeckHit::Unpin(*index);
+        }
+    }
     for (tile, r) in &l.tiles {
         if r.contains(x, y) {
             return DeckHit::Tile(*tile);
+        }
+    }
+    for (index, r) in &l.app_pins {
+        if r.contains(x, y) {
+            return DeckHit::AppPin(*index);
+        }
+    }
+    for (index, r) in &l.app_rows {
+        if r.contains(x, y) {
+            return DeckHit::App(*index);
+        }
+    }
+    if let Some((prev, next)) = &l.pager {
+        if prev.contains(x, y) {
+            return DeckHit::PagePrev;
+        }
+        if next.contains(x, y) {
+            return DeckHit::PageNext;
         }
     }
     for (item, r) in &l.strip_items {
@@ -419,6 +577,16 @@ mod tests {
         l.tiles.iter().find(|(x, _)| *x == t).unwrap().1
     }
 
+    fn opts(pinned: usize, picker: bool, bar_icons: usize, app_rows: usize) -> DeckOptions {
+        DeckOptions {
+            pinned,
+            picker,
+            bar_icons,
+            app_rows,
+            ..DeckOptions::default()
+        }
+    }
+
     #[test]
     fn keys_view_geometry() {
         let l = deck_layout(800.0, 600.0, DeckView::Keys);
@@ -444,6 +612,8 @@ mod tests {
         assert!(approx(close.w, 68.76));
 
         assert!(l.tiles.is_empty());
+        assert!(l.bar_icons.is_empty());
+        assert!(l.app_rows.is_empty());
     }
 
     #[test]
@@ -468,8 +638,8 @@ mod tests {
     fn pad_view_geometry() {
         let l = deck_layout(800.0, 600.0, DeckView::Pad);
 
-        // 2 (Menu, Esc) + 5 (workspaces) + 1 (Tile) + 5 (icons) = 13
-        assert_eq!(l.strip_items.len(), 13);
+        // Menu, Esc, 5 workspaces, Tile; no bar icons by default.
+        assert_eq!(l.strip_items.len(), 8);
 
         let w3 = l
             .strip_items
@@ -483,8 +653,10 @@ mod tests {
         assert!(approx(l.pad.y, 62.5), "pad.y = {}", l.pad.y);
         assert!(approx(l.pad.h, 450.0), "pad.h = {}", l.pad.h);
 
-        assert_eq!(l.tiles.len(), 3);
-        assert!(approx(tile(&l, Tile::Bot).x, 360.16));
+        // No pins: just the picker opener, centred on its own.
+        assert_eq!(l.tiles.len(), 1);
+        let plus = tile(&l, Tile::Plus);
+        assert!(approx(plus.x + plus.w / 2.0, 400.0));
 
         assert!(l.keys.is_none());
         assert!(key_row_height(&l).is_none());
@@ -516,6 +688,131 @@ mod tests {
         );
 
         assert_eq!(deck_hit(&pl, 5.0, 300.0), DeckHit::None);
+    }
+
+    #[test]
+    fn six_bar_icons_fit_between_the_tile_button_and_the_edge() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        assert_eq!(l.bar_icons.len(), 6);
+
+        let tile = l
+            .strip_items
+            .iter()
+            .find(|(it, _)| *it == StripItem::Tile)
+            .unwrap()
+            .1;
+        let first = l.bar_icons.first().unwrap().1;
+        let last = l.bar_icons.last().unwrap().1;
+        assert!(
+            first.x >= tile.x + tile.w - 0.5,
+            "first icon {} must clear the tile button {}",
+            first.x,
+            tile.x + tile.w
+        );
+        assert!(last.x + last.w <= 800.0 * 0.995);
+        for (_, rect) in &l.bar_icons {
+            assert!(rect.w >= 30.0, "six slots stay tappable: {}", rect.w);
+            assert!(approx(rect.h, l.strip.h));
+        }
+        for pair in l.bar_icons.windows(2) {
+            assert!(pair[0].1.x + pair[0].1.w <= pair[1].1.x + 0.5);
+        }
+
+        let hit = l.bar_icons[3].1;
+        assert_eq!(
+            deck_hit(&l, hit.x + hit.w / 2.0, hit.y + hit.h / 2.0),
+            DeckHit::Bar(3)
+        );
+    }
+
+    #[test]
+    fn pinned_tiles_are_centred_and_ordered() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(3, false, 0, 0));
+        assert_eq!(l.tiles.len(), 4);
+        assert_eq!(l.tiles[0].0, Tile::App(0));
+        assert_eq!(l.tiles[2].0, Tile::App(2));
+        assert_eq!(l.tiles[3].0, Tile::Plus);
+
+        let first = l.tiles.first().unwrap().1;
+        let last = l.tiles.last().unwrap().1;
+        assert!(approx(first.x + (last.x + last.w - first.x) / 2.0, 400.0));
+
+        let plus = l.tiles.last().unwrap().1;
+        assert_eq!(
+            deck_hit(&l, plus.x + plus.w / 2.0, plus.y + plus.h / 2.0),
+            DeckHit::Tile(Tile::Plus)
+        );
+    }
+
+    #[test]
+    fn picker_swaps_the_opener_for_a_check_and_adds_unpin_badges() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(2, true, 0, 6));
+        assert_eq!(l.tiles.last().unwrap().0, Tile::Check);
+        assert_eq!(l.unpins.len(), 2);
+
+        for (index, badge) in &l.unpins {
+            let t = tile(&l, Tile::App(*index));
+            assert!(badge.x >= t.x && badge.x + badge.w <= t.x + t.w + 0.5);
+            assert!(
+                deck_hit(&l, badge.x + 2.0, badge.y + 2.0) == DeckHit::Unpin(*index),
+                "the badge must win over its tile"
+            );
+        }
+    }
+
+    #[test]
+    fn picker_rows_sit_inside_the_pad_in_two_columns() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(1, true, 0, 6));
+        assert_eq!(l.app_rows.len(), 12);
+        for (index, rect) in &l.app_rows {
+            assert!(l.pad.contains(rect.x, rect.y));
+            assert!(rect.x + rect.w <= l.pad.x + l.pad.w + 0.5);
+            assert!(rect.y + rect.h <= l.pad.y + l.pad.h + 0.5);
+            // Left column on even indexes, right column on odd.
+            assert_eq!(*index % 2 == 0, rect.x < 400.0);
+        }
+        // Rows must not collide with the pinned tile row.
+        let lowest = l.app_rows.iter().map(|(_, r)| r.y + r.h).fold(0.0, f32::max);
+        let highest_tile = l.tiles.iter().map(|(_, r)| r.y).fold(f32::MAX, f32::min);
+        assert!(lowest <= highest_tile);
+
+        let (index, pin) = l.app_pins[5];
+        assert_eq!(index, 5);
+        assert_eq!(
+            deck_hit(&l, pin.x + pin.w / 2.0, pin.y + pin.h / 2.0),
+            DeckHit::AppPin(5)
+        );
+        let (index, row) = l.app_rows[4];
+        assert_eq!(index, 4);
+        assert_eq!(
+            deck_hit(&l, row.x + row.w / 3.0, row.y + row.h / 2.0),
+            DeckHit::App(4)
+        );
+    }
+
+    #[test]
+    fn a_second_page_adds_prev_and_next() {
+        let l = deck_layout_opts(
+            800.0,
+            600.0,
+            DeckView::Pad,
+            &DeckOptions {
+                pager: true,
+                ..opts(0, true, 0, 6)
+            },
+        );
+        let (prev, next) = l.pager.expect("pager buttons");
+        assert!(prev.x + prev.w <= next.x);
+        assert!(prev.y >= l.app_rows.last().unwrap().1.y);
+        assert!(prev.y + prev.h <= l.pad.y + l.pad.h + 0.5);
+        assert_eq!(
+            deck_hit(&l, next.x + next.w / 2.0, next.y + next.h / 2.0),
+            DeckHit::PageNext
+        );
+        assert_eq!(
+            deck_hit(&l, prev.x + prev.w / 2.0, prev.y + prev.h / 2.0),
+            DeckHit::PagePrev
+        );
     }
 
     #[test]
@@ -552,38 +849,6 @@ mod tests {
     }
 
     #[test]
-    fn pad_strip_has_five_status_icons_right_aligned() {
-        let l = deck_layout(800.0, 600.0, DeckView::Pad);
-        let status_items = l
-            .strip_items
-            .iter()
-            .filter(|(it, _)| {
-                matches!(
-                    it,
-                    StripItem::Display
-                        | StripItem::Bluetooth
-                        | StripItem::Wifi
-                        | StripItem::Volume
-                        | StripItem::Battery
-                )
-            })
-            .count();
-        assert_eq!(status_items, 5, "Display..Battery, no Link/Proxy icon");
-
-        let battery = l
-            .strip_items
-            .iter()
-            .find(|(it, _)| *it == StripItem::Battery)
-            .expect("battery icon")
-            .1;
-        assert!(
-            battery.x + battery.w > 775.0,
-            "status icons stay right aligned, battery right {}",
-            battery.x + battery.w
-        );
-    }
-
-    #[test]
     fn to_pad_button_uses_the_trackpad_glyph() {
         // Nerd Fonts 3.5.1 `nf-md-trackpad` (U+F07F8), the closest trackpad
         // glyph the Omarchy icon fonts ship (Lucide is not in Nerd Fonts).
@@ -599,25 +864,42 @@ mod tests {
                 .unwrap()
                 .1
         };
-        let icon_x = |l: &DeckLayout| {
-            l.strip_items
-                .iter()
-                .find(|(it, _)| *it == StripItem::Display)
-                .unwrap()
-                .1
-                .x
-        };
+        let icon_x = |l: &DeckLayout| l.bar_icons.first().unwrap().1.x;
 
-        let narrow = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(60.0));
-        let wide = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(120.0));
+        let narrow = deck_layout_opts(
+            800.0,
+            600.0,
+            DeckView::Pad,
+            &DeckOptions {
+                tile_width: Some(60.0),
+                ..opts(0, false, 6, 0)
+            },
+        );
+        let wide = deck_layout_opts(
+            800.0,
+            600.0,
+            DeckView::Pad,
+            &DeckOptions {
+                tile_width: Some(120.0),
+                ..opts(0, false, 6, 0)
+            },
+        );
         assert!(approx(tile(&narrow).w, 60.0));
         assert!(approx(tile(&wide).w, 120.0));
         assert!(approx(icon_x(&narrow), icon_x(&wide)));
 
-        let huge = deck_layout_with_tile(800.0, 600.0, DeckView::Pad, Some(1000.0));
+        let huge = deck_layout_opts(
+            800.0,
+            600.0,
+            DeckView::Pad,
+            &DeckOptions {
+                tile_width: Some(1000.0),
+                ..opts(0, false, 6, 0)
+            },
+        );
         assert!(
             tile(&huge).x + tile(&huge).w <= icon_x(&huge) - 0.005 * 800.0,
-            "tile button must stop before the status icons"
+            "tile button must stop before the bar icons"
         );
     }
 

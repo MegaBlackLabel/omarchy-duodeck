@@ -16,7 +16,8 @@ use duodeck_core::state::{KeyboardState, Output};
 use duodeck_core::theme::{Theme, ThemeWatcher};
 use duodeck_core::visibility::Visibility;
 use duodeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
-use duodeck_core::deck::{deck_layout_with_tile, DeckLayout, DeckView};
+use duodeck_core::apps::AppEntry;
+use duodeck_core::deck::{deck_layout_opts, DeckLayout, DeckOptions, DeckView, APP_ROWS_PER_PAGE};
 use duodeck_core::trackpad::{Gesture, PadButton, PadConfig};
 use duodeck_vk::{VirtualKeyboard, VirtualPointer};
 
@@ -70,6 +71,15 @@ pub struct Keyboard {
     pub deck: Option<DeckLayout>,
     /// Label currently drawn on the Pad view's workspace-layout button.
     deck_tile_label: Option<String>,
+    /// Bar widget ids mirrored into the strip's right end.
+    pub bar: Vec<String>,
+    /// Built-in tiles plus the installed desktop entries.
+    pub apps: Vec<AppEntry>,
+    /// Pinned app ids, at most six.
+    pub pinned: Vec<String>,
+    /// Picker page while the app picker replaces the trackpad.
+    pub picker: Option<usize>,
+    deck_opts: Option<DeckOptions>,
     pub active_ws: Option<u8>,
     pub status: duodeck_core::status::Status,
     pub font_scale: f32,
@@ -107,6 +117,8 @@ impl Keyboard {
         let full = config.height <= 0.0;
         let font_scale = if full { config.full_font_scale } else { 1.0 };
         let main_output = config.main_output.clone();
+        let apps = crate::app_store::load_apps(&config);
+        let pinned = crate::app_store::load_pinned();
 
         let mut kimpanel: Option<Kimpanel> = None;
         let mut cand_rx: Option<async_channel::Receiver<CandidateState>> = None;
@@ -152,6 +164,11 @@ impl Keyboard {
             height: 0.0,
             deck: None,
             deck_tile_label: None,
+            bar: Vec::new(),
+            apps,
+            pinned,
+            picker: None,
+            deck_opts: None,
             active_ws: None,
             status: Default::default(),
             font_scale,
@@ -281,6 +298,7 @@ impl Keyboard {
             let st_task = cx.spawn(async move |this, cx| {
                 while let Ok(st) = st_rx.recv().await {
                     let _ = this.update(cx, |this, cx| {
+                        this.bar = st.bar.clone();
                         this.status = st;
                         this.refresh_deck();
                         cx.notify();
@@ -320,6 +338,37 @@ impl Keyboard {
         self.refresh_deck();
     }
 
+    /// Apps shown on the current picker page.
+    pub fn page_apps(&self) -> usize {
+        match self.picker {
+            Some(page) => self
+                .apps
+                .len()
+                .saturating_sub(page * APP_ROWS_PER_PAGE * 2)
+                .min(APP_ROWS_PER_PAGE * 2),
+            None => 0,
+        }
+    }
+
+    pub fn picker_pages(&self) -> usize {
+        let pages = self
+            .apps
+            .len()
+            .div_ceil(APP_ROWS_PER_PAGE * 2)
+            .max(1);
+        pages
+    }
+
+    /// The app behind a row index on the current picker page.
+    pub fn page_app(&self, index: usize) -> Option<&AppEntry> {
+        let page = self.picker?;
+        self.apps.get(page * APP_ROWS_PER_PAGE * 2 + index)
+    }
+
+    pub fn app_by_id(&self, id: &str) -> Option<&AppEntry> {
+        self.apps.iter().find(|entry| entry.id == id)
+    }
+
     pub fn refresh_deck(&mut self) {
         if !self.full || self.width <= 0.0 || self.height <= 0.0 {
             self.deck = None;
@@ -332,6 +381,15 @@ impl Keyboard {
             .unwrap_or(duodeck_core::status::WorkspaceLayout::Tiling)
             .icon()
             .to_string();
+        let rows = self.page_apps().div_ceil(2);
+        let options = DeckOptions {
+            tile_width: None,
+            bar_icons: self.bar.len(),
+            pinned: self.pinned.len(),
+            picker: self.picker.is_some(),
+            app_rows: rows,
+            pager: self.picker_pages() > 1,
+        };
         let stale = match &self.deck {
             Some(d) => {
                 d.view != view
@@ -339,20 +397,25 @@ impl Keyboard {
                     || (d.height - self.height).abs() > 0.5
             }
             None => true,
-        } || self.deck_tile_label.as_deref() != Some(label.as_str());
+        } || self.deck_tile_label.as_deref() != Some(label.as_str())
+            || self.deck_opts != Some(options);
         if stale {
             // Hug the label ("floating", "scrolling", ...) instead of a fixed
-            // 72px slot; deck_layout_with_tile clamps before the status icons.
+            // 72px slot; the layout clamps it before the bar icons.
             let label_width =
                 label.chars().count() as f32 * (self.small_font_px() * 0.62) + 16.0;
             let tile_width = label_width.max(0.0898 * self.width);
-            self.deck = Some(deck_layout_with_tile(
+            self.deck = Some(deck_layout_opts(
                 self.width,
                 self.height,
                 view,
-                Some(tile_width),
+                &DeckOptions {
+                    tile_width: Some(tile_width),
+                    ..options
+                },
             ));
             self.deck_tile_label = Some(label);
+            self.deck_opts = Some(options);
         }
     }
 

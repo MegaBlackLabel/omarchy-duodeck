@@ -5,11 +5,14 @@
 //! reads sysfs and runs the CLI tools Omarchy already ships (nmcli,
 //! bluetoothctl, wpctl), each under `timeout` so a stuck daemon can't wedge it.
 
+use std::collections::HashSet;
 use std::fs;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::Duration;
 
+use duodeck_core::bar;
 use duodeck_core::status::{
     parse_battery, parse_bluetooth, parse_volume, parse_wifi, Status, WorkspaceLayout,
 };
@@ -42,6 +45,73 @@ fn read_battery() -> Option<duodeck_core::status::Battery> {
     None
 }
 
+fn shell_json_path() -> Option<PathBuf> {
+    let mut base = match std::env::var_os("XDG_CONFIG_HOME") {
+        Some(dir) if !dir.is_empty() => PathBuf::from(dir),
+        _ => PathBuf::from(std::env::var_os("HOME")?).join(".config"),
+    };
+    base.push("omarchy");
+    base.push("shell.json");
+    Some(base)
+}
+
+/// Distinct keyboard layouts Hyprland reports; the bar hides its
+/// keyboard-layout widget unless there are two or more.
+fn keyboard_layouts() -> HashSet<String> {
+    let mut layouts = HashSet::new();
+    if let Some(json) = run(&["hyprctl", "devices", "-j"]) {
+        let mut rest = json.as_str();
+        while let Some(start) = rest.find("\"layout\":") {
+            rest = &rest[start + 9..];
+            let Some(open) = rest.find('"') else { break };
+            let after = &rest[open + 1..];
+            let Some(close) = after.find('"') else { break };
+            let value = &after[..close];
+            if !value.is_empty() {
+                layouts.insert(value.to_string());
+            }
+            rest = after;
+        }
+    }
+    layouts
+}
+
+fn mv7_connected() -> bool {
+    run(&["wpctl", "status"])
+        .map(|text| text.to_ascii_lowercase().contains("mv7"))
+        .unwrap_or(false)
+}
+
+/// The bar's right-section widgets as the deck should mirror them: the tray
+/// drawer and the camera are skipped, keyboard-layout/mv7plus only when the
+/// bar would show them, and the rightmost six win.
+fn read_bar_icons() -> Vec<String> {
+    let Some(path) = shell_json_path() else {
+        return Vec::new();
+    };
+    let Ok(text) = fs::read_to_string(path) else {
+        return Vec::new();
+    };
+    let Ok(all) = bar::parse_right(&text) else {
+        return Vec::new();
+    };
+    // Only probe what the bar actually carries: both checks spawn a process.
+    let layouts = all
+        .iter()
+        .any(|id| id == "omarchy.keyboard-layout")
+        .then(keyboard_layouts);
+    let mv7 = all
+        .iter()
+        .any(|id| id == "omarchy.mv7plus")
+        .then(mv7_connected);
+    let hidden = move |id: &str| match id {
+        "omarchy.keyboard-layout" => layouts.as_ref().is_some_and(|l| l.len() <= 1),
+        "omarchy.mv7plus" => mv7 == Some(false),
+        _ => false,
+    };
+    bar::visible_ids(&all, &hidden, bar::MAX_ICONS)
+}
+
 /// One snapshot of everything the icons show.
 pub fn gather() -> Status {
     let wifi = match (run(&["nmcli", "radio", "wifi"]), run(&["nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "dev"])) {
@@ -60,6 +130,7 @@ pub fn gather() -> Status {
         .map(|state| duodeck_core::status::ImeMode::parse_fcitx5_state(&state))
         .unwrap_or_default();
     Status {
+        bar: read_bar_icons(),
         battery: read_battery(),
         wifi,
         bluetooth,

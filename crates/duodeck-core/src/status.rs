@@ -4,7 +4,6 @@
 //!
 //! No I/O, no process spawning: callers gather the raw text and hand it in.
 
-use crate::deck::StripItem;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Battery {
@@ -114,6 +113,8 @@ impl ImeMode {
 
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Status {
+    /// Bar widget ids mirrored into the pad strip, rightmost six.
+    pub bar: Vec<String>,
     pub battery: Option<Battery>,
     pub wifi: Option<Wifi>,
     pub bluetooth: Option<Bluetooth>,
@@ -329,21 +330,22 @@ const BATTERY_CHARGING: [&str; 11] = [
 ];
 
 impl Status {
-    /// Icon for a pad-view strip item, or None for items that show no live
-    /// status (everything but Battery, Wifi, Bluetooth, Volume, Display, Link).
-    pub fn icon(&self, item: StripItem) -> Option<IconView> {
-        fn view(glyph: &str, sub: Option<String>, tone: Tone) -> Option<IconView> {
-            Some(IconView {
+    /// Icon for a mirrored Omarchy bar widget. Battery, network, Bluetooth and
+    /// audio pick a glyph from the live reading; every other widget uses the
+    /// glyph table in `crate::bar`.
+    pub fn icon(&self, id: &str) -> IconView {
+        fn view(glyph: &str, sub: Option<String>, tone: Tone) -> IconView {
+            IconView {
                 glyph: glyph.to_string(),
                 sub,
                 tone,
-            })
+            }
         }
 
-        match item {
-            StripItem::Display => view("\u{f0379}", None, Tone::Normal),
+        match id {
+            "omarchy.monitor" => view("\u{f0379}", None, Tone::Normal),
 
-            StripItem::Battery => match self.battery {
+            "omarchy.power" => match self.battery {
                 None => view("\u{f0091}", None, Tone::Dim),
                 Some(b) => {
                     let idx = (b.percent as usize / 10).min(10);
@@ -363,14 +365,14 @@ impl Status {
                 }
             },
 
-            StripItem::Wifi => match &self.wifi {
+            "omarchy.network" => match &self.wifi {
                 Some(Wifi::Connected(_)) => view("\u{f05a9}", None, Tone::Normal),
                 Some(Wifi::Disconnected) => view("\u{f092f}", None, Tone::Dim),
                 Some(Wifi::Off) => view("\u{f05aa}", None, Tone::Dim),
                 Some(Wifi::Unknown) | None => view("\u{f092b}", None, Tone::Dim),
             },
 
-            StripItem::Bluetooth => match self.bluetooth {
+            "omarchy.bluetooth" => match self.bluetooth {
                 None => view("\u{f00b2}", None, Tone::Dim),
                 Some(bt) => {
                     if !bt.powered {
@@ -383,12 +385,10 @@ impl Status {
                 }
             },
 
-            StripItem::Volume => match self.volume {
+            "omarchy.audio" => match self.volume {
                 None => view("\u{f0581}", None, Tone::Dim),
                 Some(v) if v.muted => view("\u{f0581}", Some("mute".to_string()), Tone::Dim),
-                Some(v) if v.percent == 0 => {
-                    view("\u{f0581}", Some("0%".to_string()), Tone::Dim)
-                }
+                Some(v) if v.percent == 0 => view("\u{f0581}", Some("0%".to_string()), Tone::Dim),
                 Some(v) if v.percent < 34 => {
                     view("\u{f057f}", Some(format!("{}%", v.percent)), Tone::Normal)
                 }
@@ -398,7 +398,11 @@ impl Status {
                 Some(v) => view("\u{f057e}", Some(format!("{}%", v.percent)), Tone::Normal),
             },
 
-            _ => None,
+            other => view(
+                crate::bar::glyph(other),
+                crate::bar::sub_label(other, self.battery.map(|b| (b.percent, b.charging))),
+                Tone::Normal,
+            ),
         }
     }
 }
@@ -540,7 +544,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let icon = status.icon(StripItem::Battery).unwrap();
+        let icon = status.icon("omarchy.power");
         assert_eq!(icon.glyph, "\u{f0086}");
         assert_eq!(icon.sub, Some("21%".to_string()));
         assert_eq!(icon.tone, Tone::Accent);
@@ -552,7 +556,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let icon = status.icon(StripItem::Battery).unwrap();
+        let icon = status.icon("omarchy.power");
         assert_eq!(icon.glyph, "\u{f007a}");
         assert_eq!(icon.sub, Some("12%".to_string()));
         assert_eq!(icon.tone, Tone::Warn);
@@ -564,13 +568,13 @@ mod tests {
             }),
             ..Default::default()
         };
-        let icon = status.icon(StripItem::Battery).unwrap();
+        let icon = status.icon("omarchy.power");
         assert_eq!(icon.glyph, "\u{f0079}");
         assert_eq!(icon.sub, Some("100%".to_string()));
         assert_eq!(icon.tone, Tone::Normal);
 
         // Unknown battery.
-        let icon = Status::default().icon(StripItem::Battery).unwrap();
+        let icon = Status::default().icon("omarchy.power");
         assert_eq!(icon.glyph, "\u{f0091}");
         assert_eq!(icon.sub, None);
         assert_eq!(icon.tone, Tone::Dim);
@@ -585,7 +589,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let icon = status.icon(StripItem::Volume).unwrap();
+        let icon = status.icon("omarchy.audio");
         assert_eq!(icon.glyph, "\u{f0580}");
         assert_eq!(icon.sub, Some("50%".to_string()));
         assert_eq!(icon.tone, Tone::Normal);
@@ -600,7 +604,7 @@ mod tests {
             }),
             ..Default::default()
         };
-        let icon = status.icon(StripItem::Bluetooth).unwrap();
+        let icon = status.icon("omarchy.bluetooth");
         assert_eq!(icon.glyph, "\u{f00b1}");
         assert_eq!(icon.sub, Some("2".to_string()));
         assert_eq!(icon.tone, Tone::Accent);
@@ -656,16 +660,13 @@ mod tests {
     }
 
     #[test]
-    fn non_status_items() {
-        let status = Status::default();
-        assert_eq!(status.icon(StripItem::Esc), None);
-        assert_eq!(status.icon(StripItem::Menu), None);
-        assert_eq!(status.icon(StripItem::Workspace(3)), None);
+    fn unknown_widgets_fall_back_to_the_bar_glyph() {
+        let icon = Status::default().icon("omarchy.weather");
+        assert_eq!(icon.glyph, crate::bar::FALLBACK_GLYPH);
+        assert_eq!(icon.sub, None);
+        assert_eq!(icon.tone, Tone::Normal);
 
-        let display = status.icon(StripItem::Display).unwrap();
-        assert_eq!(display.glyph, "\u{f0379}");
-        assert_eq!(display.sub, None);
-        assert_eq!(display.tone, Tone::Normal);
-
+        let agents = Status::default().icon("omarchy.agents");
+        assert_eq!(agents.glyph, crate::bar::glyph("omarchy.agents"));
     }
 }
