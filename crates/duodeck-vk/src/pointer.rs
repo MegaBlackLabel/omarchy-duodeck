@@ -131,6 +131,14 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                             vp.frame();
                         }
                         PointerOut::Button { button, pressed } => {
+                            if pressed {
+                                // The deck touch that triggers this click refocuses
+                                // the seat to the deck surface first. A zero-delta
+                                // motion re-runs the hit test at the cursor, so the
+                                // click goes to the panel/menu actually under it.
+                                vp.motion(time, 0.0, 0.0);
+                                vp.frame();
+                            }
                             let st = if pressed {
                                 wl_pointer::ButtonState::Pressed
                             } else {

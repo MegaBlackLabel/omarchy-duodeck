@@ -327,3 +327,11 @@ Not done; no packages installed.
 - 実機検証（仮想タッチ、デッキ 800x600）: x=708 → `omarchy.network`、x=710 → `omarchy.monitor`、x=687（ネットワーク中心）→ `omarchy.network`。以前は 708–711 が全部無反応。
 - パネルの表示先は従来どおり `run_on_main` の `main_output`（上画面）。**下画面には出さない**（`deck_input.rs` にコメントで明記）。
 - デプロイ sha256 `88546a1df30aedb1b6aef6953b6dbc4d73514c32fae58ac4d508590e005626f7`。core 154 tests pass。
+
+## デッキの仮想カーソルクリック / Virtual pointer clicks (2026-12-08 JST)
+
+- 症状: デッキのパッドでカーソルを上画面のオーディオパネルのスライダーに合わせてタップしても、音量が変わらずパネルも閉じない。
+- 原因: タッチ開始時に Hyprland がシートのフォーカスをデッキ面へ移し、直後に duodeck が送る `zwlr_virtual_pointer` のボタンが**カーソル下のパネルではなくデッキ**へ届いていた。デバッグログで `vp: button code=272 pressed=true/false` の送出は確認済み。同じ座標への uinput マウスクリックでは音量が変わるため、パネルの当たり判定は正常。
+- 修正: ボタン押下の直前にゼロ移動の `motion` + `frame` を送り、カーソル位置で再ヒットテストさせてフォーカスを引き直す（`crates/duodeck-vk/src/pointer.rs`）。
+- 検証: パネルを開き、カーソルをスライダー (874,203) に置いてデッキのパッドをタップ → 音量 68% → 34%、パネルは開いたまま。デプロイ sha256 `10748ac9f1ccc8b582a181f40af491e8df42081131f9f8a3b2fddb4654eae886`。
+- 併せて上画面のタッチ回転（`himax-touchscreen` transform = 1）を Hyprland 側で修正済み（omarchy-duolinux `1483a1d`）。
