@@ -3,9 +3,9 @@
 ## できていること / What works (built and unit-tested on the dev box)
 | Part | State |
 |---|---|
-| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **49 unit tests pass.** |
+| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **153 unit tests pass** (3 of them parse `hyprctl monitors -j` for the focused monitor). |
 | `duodeck-vk` | `zwp_virtual_keyboard_v1` on its own Wayland connection/thread; US keymap via xkbcommon; non-US chars (¥ £ •) via a temporary one-key keymap (wvkbd style). Compiles; `examples/type_hello`. |
-| `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 2 unit tests pass. |
+| `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 4 unit tests pass. |
 | `duodeck` (app) | GPUI layer-shell window (namespace `duodeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
 | gpui patch | `vendor/gpui-pre-linux` 0.3.15 + `patches/0001-…`: wl_touch (zed PR #64079, hand-merged imports) + `gpui_linux::raw_touch` hook; `patches/0002-…`: layer surfaces anchored to both opposite edges request size 0 on that axis so the compositor stretches them. |
 | Builds | x86_64 native tests and **aarch64** cross build on the zx01 Ubuntu host (`gcc-aarch64-linux-gnu` + Ubuntu arm64 multiarch dev libs); see README `## Build`. aarch64 release binary is stripped, 26 MB, needs only `libxkbcommon.so.0` + glibc ≥ 2.39 (Duo has 2.43). |
@@ -317,3 +317,5 @@ Not done; no packages installed.
 - 修正: focus ディスパッチ後、`hyprctl monitors -j` の `focused` が DSI-1 になるまで 10ms 刻みでポーリング（最大300ms、`duodeck_core::hypr::focused_monitor` で JSON 解析）してからコマンドを実行。時間切れは警告ログを出して実行。
 - 検証（実機）: `hyprctl dispatch "hl.dsp.focus({ monitor = "DP-1" })"` の直後にデッキのメニューボタンをタップ → `omarchy-menu` レイヤは `xywh 0 0 1200 675`（DSI-1）にだけ出現、DP-1 側には無し。`did not take focus` の警告は 0 件。メニューをもう一度タップして閉じた。
 - テスト: core 153（hypr 3件追加）。デプロイ sha256 `f14b9b36e726e26c95d23b75442e520fa01dd7392b3d55a0a0ef418c3c4a16f6`。
+
+- 2026-12-08 01:19 JST: メニュー/パネルのフォーカス確認待ち版（`f14b9b36e726e26c95d23b75442e520fa01dd7392b3d55a0a0ef418c3c4a16f6`）を zx01 でクロスビルド（インクリメンタル 3m46s）してデプロイ。`hl.dsp.focus({monitor="DP-1"})` 直後のメニュータップでも `omarchy-menu` は DSI-1 のみ。core 153 / kimpanel 4 tests pass。`origin/main` `f4eb8be`。
