@@ -335,3 +335,12 @@ Not done; no packages installed.
 - 修正: ボタン押下の直前にゼロ移動の `motion` + `frame` を送り、カーソル位置で再ヒットテストさせてフォーカスを引き直す（`crates/duodeck-vk/src/pointer.rs`）。
 - 検証: パネルを開き、カーソルをスライダー (874,203) に置いてデッキのパッドをタップ → 音量 68% → 34%、パネルは開いたまま。デプロイ sha256 `10748ac9f1ccc8b582a181f40af491e8df42081131f9f8a3b2fddb4654eae886`。
 - 併せて上画面のタッチ回転（`himax-touchscreen` transform = 1）を Hyprland 側で修正済み（omarchy-duolinux `1483a1d`）。
+
+## やってはいけないこと / Do not (2026-12-08 JST)
+
+実機で踏んだ地雷。戻さないこと。
+
+- **パネル・メニューをデッキ画面 (DP-1) に出さない。** すべて `run_on_main` で `main_output`（上画面）に出す。下画面に出すと duodeck の layer と重なり、オーナーからも「下画面にパネルを出すのは絶対にしない」と明示されている（`deck_input.rs` の `run_on_main` のコメント）。
+- **ミラーアイコンの当たり判定に描画用の Rect をそのまま使わない。** `icon_gap`（800px で 3.92 logical px）が死に領域になり、指のタップが `StripEmpty` で捨てられる。描画は `bar_icons` のまま、判定は `bar_hits`（左右に gap/2 ずつ広げて隣と接する）を使う。
+- **`zwlr_virtual_pointer` のボタンをモーションなしで送らない。** デッキのタッチがシートのフォーカスをデッキ面へ移すため、そのままのボタンはカーソル下のパネルではなくデッキへ届く（パネルは閉じもせず反応もしない）。押下の直前にゼロ移動の `motion` + `frame` を送って再ヒットテストさせてからボタンを送る（`duodeck-vk/src/pointer.rs`）。
+- **上画面 (DSI-1) のタッチ座標が表示と一致していると仮定しない。** Hyprland 0.57.2 はタッチを出力 transform なしでモニタに写すため、`himax-touchscreen` に `transform = 1`（libinput 行列 `(x, y) → (1 - y, x)`）が必要。無いとスライダーを押してもカード外と判定され、パネルが閉じるだけになる（omarchy-duolinux `1483a1d`）。
