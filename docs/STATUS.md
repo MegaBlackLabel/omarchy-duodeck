@@ -3,7 +3,7 @@
 ## できていること / What works (built and unit-tested on the dev box)
 | Part | State |
 |---|---|
-| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **153 unit tests pass** (3 of them parse `hyprctl monitors -j` for the focused monitor). |
+| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **154 unit tests pass** (3 parse `hyprctl monitors -j`; one checks that the gaps between mirrored bar icons are tappable). |
 | `duodeck-vk` | `zwp_virtual_keyboard_v1` on its own Wayland connection/thread; US keymap via xkbcommon; non-US chars (¥ £ •) via a temporary one-key keymap (wvkbd style). Compiles; `examples/type_hello`. |
 | `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 4 unit tests pass. |
 | `duodeck` (app) | GPUI layer-shell window (namespace `duodeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
@@ -319,3 +319,11 @@ Not done; no packages installed.
 - テスト: core 153（hypr 3件追加）。デプロイ sha256 `f14b9b36e726e26c95d23b75442e520fa01dd7392b3d55a0a0ef418c3c4a16f6`。
 
 - 2026-12-08 01:19 JST: メニュー/パネルのフォーカス確認待ち版（`f14b9b36e726e26c95d23b75442e520fa01dd7392b3d55a0a0ef418c3c4a16f6`）を zx01 でクロスビルド（インクリメンタル 3m46s）してデプロイ。`hl.dsp.focus({monitor="DP-1"})` 直後のメニュータップでも `omarchy-menu` は DSI-1 のみ。core 153 / kimpanel 4 tests pass。`origin/main` `f4eb8be`。
+
+## ミラーアイコンのタップ隙間 / Bar icon hit gaps (2026-12-08 JST)
+
+- 実機ログで、デッキ上部のミラーアイコン列へのタップ9回のうち3回が無反応。座標は x=708–711 で、ネットワークとモニターのアイコンの間の **3.92 logical px の隙間**（`icon_gap = 0.0049 * w`）に落ちていた。`deck_hit` は描画用の `bar_icons` 矩形で完全一致判定するため、隙間は `StripEmpty` になっていた。
+- 修正: 描画はそのまま、ヒット専用の `bar_hits` を追加。各アイコンの左右に `icon_gap / 2` を足し、隣どうしが隙間の中央で接するようにした（最初と最後は端でクランプ）。
+- 実機検証（仮想タッチ、デッキ 800x600）: x=708 → `omarchy.network`、x=710 → `omarchy.monitor`、x=687（ネットワーク中心）→ `omarchy.network`。以前は 708–711 が全部無反応。
+- パネルの表示先は従来どおり `run_on_main` の `main_output`（上画面）。**下画面には出さない**（`deck_input.rs` にコメントで明記）。
+- デプロイ sha256 `88546a1df30aedb1b6aef6953b6dbc4d73514c32fae58ac4d508590e005626f7`。core 154 tests pass。

@@ -219,6 +219,8 @@ impl Keyboard {
     /// open on the top screen, not on the deck's own).
     fn run_on_main(&self, tag: &str, template: &str, panel: Option<&str>) {
         let cmd = self.expand(template, panel);
+        // Panels and menus always open on the main output (the top screen);
+        // never on the deck's own screen. Do not change this to DP-1.
         crate::hypr::run_sh(tag, &cmd, Some(&self.config.main_output));
     }
 

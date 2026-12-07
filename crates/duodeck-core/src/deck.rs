@@ -136,8 +136,11 @@ pub struct DeckLayout {
     pub height: f32,
     pub strip: Rect,
     pub strip_items: Vec<(StripItem, Rect)>,
-    /// Mirrored bar widgets, `(index into the bar list, rect)`.
+    /// Mirrored bar widgets, `(index into the bar list, rect)`. Drawing only.
     pub bar_icons: Vec<(usize, Rect)>,
+    /// Hit areas for the mirrored widgets: the gaps between them are filled so
+    /// a fingertip landing between two icons still hits the nearer one.
+    pub bar_hits: Vec<(usize, Rect)>,
     pub keys: Option<Rect>,
     pub pad: Rect,
     pub rounds: Vec<(RoundButton, Rect)>,
@@ -199,6 +202,7 @@ pub fn deck_layout_opts(
 
     let mut strip_items: Vec<(StripItem, Rect)> = Vec::new();
     let mut bar_icons: Vec<(usize, Rect)> = Vec::new();
+    let mut bar_hits: Vec<(usize, Rect)> = Vec::new();
     let mut tiles: Vec<(Tile, Rect)> = Vec::new();
     let mut unpins: Vec<(usize, Rect)> = Vec::new();
     let mut app_rows: Vec<(usize, Rect)> = Vec::new();
@@ -271,6 +275,7 @@ pub fn deck_layout_opts(
                 strip,
                 strip_items,
                 bar_icons,
+                bar_hits,
                 keys: Some(keys),
                 pad,
                 rounds,
@@ -341,6 +346,23 @@ pub fn deck_layout_opts(
                             x,
                             y: strip.y,
                             w: icon_w,
+                            h: strip.h,
+                        },
+                    ));
+                    // Fill half of each neighbouring gap: adjacent hit areas
+                    // meet at the gap's midpoint, so no tap lands on nothing.
+                    let left = if i == 0 { x } else { x - icon_gap / 2.0 };
+                    let right = if i + 1 == icons {
+                        x + icon_w
+                    } else {
+                        x + icon_w + icon_gap / 2.0
+                    };
+                    bar_hits.push((
+                        i,
+                        Rect {
+                            x: left,
+                            y: strip.y,
+                            w: right - left,
                             h: strip.h,
                         },
                     ));
@@ -486,6 +508,7 @@ pub fn deck_layout_opts(
                 strip,
                 strip_items,
                 bar_icons,
+                bar_hits,
                 keys: None,
                 pad,
                 rounds,
@@ -505,7 +528,7 @@ pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
             return DeckHit::Round(*btn);
         }
     }
-    for (index, r) in &l.bar_icons {
+    for (index, r) in &l.bar_hits {
         if r.contains(x, y) {
             return DeckHit::Bar(*index);
         }
@@ -723,6 +746,38 @@ mod tests {
             deck_hit(&l, hit.x + hit.w / 2.0, hit.y + hit.h / 2.0),
             DeckHit::Bar(3)
         );
+    }
+
+    #[test]
+    fn bar_icon_hits_fill_the_gap_between_icons() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        let mut checked = 0;
+        for pair in l.bar_icons.windows(2) {
+            let (left_index, left_rect) = pair[0];
+            let (right_index, right_rect) = pair[1];
+            let gap = right_rect.x - (left_rect.x + left_rect.w);
+            if gap <= 0.0 {
+                continue;
+            }
+            checked += 1;
+            let y = left_rect.y + left_rect.h / 2.0;
+            let mid = left_rect.x + left_rect.w + gap / 2.0;
+            assert!(
+                matches!(deck_hit(&l, mid - 1.0, y), DeckHit::Bar(i) if i == left_index),
+                "left of the {gap}px gap must hit icon {left_index}"
+            );
+            assert!(
+                matches!(deck_hit(&l, mid + 1.0, y), DeckHit::Bar(i) if i == right_index),
+                "right of the {gap}px gap must hit icon {right_index}"
+            );
+            assert!(
+                matches!(deck_hit(&l, mid, y), DeckHit::Bar(i) if i == left_index || i == right_index),
+                "a tap in the middle of the gap must hit one of its icons"
+            );
+            // The dead spot that used to swallow taps between two icons.
+            assert_ne!(deck_hit(&l, mid, y), DeckHit::StripEmpty);
+        }
+        assert!(checked >= 5, "six icons have five gaps");
     }
 
     #[test]
