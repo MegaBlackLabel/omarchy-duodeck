@@ -4,7 +4,7 @@ use std::io::{BufRead, BufReader, Read};
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Spawns a thread that reports the active workspace id of `monitor` (e.g. "DSI-1") through `on_change`.
 ///
@@ -183,44 +183,79 @@ pub fn focus_workspace(monitor: &str, id: u32) {
 /// `focus_monitor` first so windows and panels open there rather than on the
 /// deck's own screen. stdout is discarded; stderr and a non-zero exit status
 /// are logged under `tag`.
+fn focused_monitor_name() -> Option<String> {
+    let out = Command::new("hyprctl")
+        .args(["monitors", "-j"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    duodeck_core::hypr::focused_monitor(&String::from_utf8_lossy(&out.stdout))
+}
+
+/// Focuses `focus_monitor` and waits until Hyprland reports it, then runs the
+/// shell line. The old fixed 150 ms sleep could lose the race against the
+/// deck's own touch moving focus to DP-1, which opened menus there.
 pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
-    let mut cmd = Command::new("sh");
-    match focus_monitor {
-        Some(m) => {
+    log::info!("duodeck: {tag}: {script}");
+    let tag = tag.to_string();
+    let script = script.to_string();
+    let monitor = focus_monitor.map(str::to_string);
+
+    let _ = thread::Builder::new()
+        .name("duodeck-run".into())
+        .spawn(move || {
+            if let Some(m) = monitor.as_deref() {
+                let _ = Command::new("hyprctl")
+                    .arg("dispatch")
+                    .arg(format!("hl.dsp.focus({{ monitor = \"{m}\" }})"))
+                    .stdin(Stdio::null())
+                    .stdout(Stdio::null())
+                    .stderr(Stdio::null())
+                    .status();
+
+                let deadline = Instant::now() + Duration::from_millis(300);
+                loop {
+                    if focused_monitor_name().as_deref() == Some(m) {
+                        break;
+                    }
+                    if Instant::now() >= deadline {
+                        log::warn!(
+                            "duodeck: {tag}: {m} did not take focus within 300ms; running anyway"
+                        );
+                        break;
+                    }
+                    thread::sleep(Duration::from_millis(10));
+                }
+            }
+
+            let mut cmd = Command::new("sh");
             cmd.arg("-c")
-                .arg(
-                    "hyprctl dispatch \"hl.dsp.focus({ monitor = \\\"$0\\\" })\" >/dev/null 2>&1; sleep 0.15; exec sh -c \"$1\"",
-                )
-                .arg(m)
-                .arg(script);
-        }
-        None => {
-            cmd.arg("-c").arg(script);
-        }
-    }
-    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
-    match cmd.spawn() {
-        Ok(mut child) => {
-            log::info!("duodeck: {tag}: {script}");
-            let tag = tag.to_string();
-            let _ = thread::Builder::new()
-                .name("duodeck-run".into())
-                .spawn(move || {
-                    let mut err = String::new();
-                    if let Some(mut e) = child.stderr.take() {
-                        let _ = e.read_to_string(&mut err);
-                    }
-                    let status = child.wait();
-                    let err = err.trim();
-                    match status {
-                        Ok(st) if st.success() => {}
-                        Ok(st) => log::warn!("duodeck: {tag}: exit {st}: {err}"),
-                        Err(e) => log::warn!("duodeck: {tag}: wait failed: {e}"),
-                    }
-                });
-        }
-        Err(e) => log::warn!("duodeck: {tag}: spawn failed: {e}"),
-    }
+                .arg(&script)
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped());
+            let mut child = match cmd.spawn() {
+                Ok(child) => child,
+                Err(e) => {
+                    log::warn!("duodeck: {tag}: spawn failed: {e}");
+                    return;
+                }
+            };
+            let mut err = String::new();
+            if let Some(mut e) = child.stderr.take() {
+                let _ = e.read_to_string(&mut err);
+            }
+            let err = err.trim();
+            match child.wait() {
+                Ok(st) if st.success() => {}
+                Ok(st) => log::warn!("duodeck: {tag}: exit {st}: {err}"),
+                Err(e) => log::warn!("duodeck: {tag}: wait failed: {e}"),
+            }
+        });
 }
 
 /// Namespaces of overlay surfaces that, if mapped after duodeck on the

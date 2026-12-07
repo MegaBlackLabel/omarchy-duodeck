@@ -13,5 +13,6 @@ pub mod status;
 pub mod visibility;
 
 pub mod bar;
+pub mod hypr;
 pub mod candidates;
 pub mod apps;

@@ -310,3 +310,10 @@ Not done; no packages installed.
 - IME の挙動自体は変えない（予測オン設定のまま。スペース1回目の意味は fcitx5+Mozc が決める）。
 - 実機: `a` → 予測 → スペースで `もう一度スペースで変換` が帯に出る → 3秒後にアイコンへ復帰、を DP-1 のスクショで確認した。
 - デプロイ sha256 `cf5fecb90c2f15ce979dad09ab66f1f913fe20e9f943da173fc67e07a833871d`。
+
+## メニューのフォーカス・レース / Confirmed dispatch (2026-12-07 JST)
+
+- `run_on_main` は以前「DSI-1 へ focus → 0.15 秒 sleep → コマンド」。デッキのタッチで focus が DP-1 に移る直後だとメニューが DP-1 に乗ることがあった。
+- 修正: focus ディスパッチ後、`hyprctl monitors -j` の `focused` が DSI-1 になるまで 10ms 刻みでポーリング（最大300ms、`duodeck_core::hypr::focused_monitor` で JSON 解析）してからコマンドを実行。時間切れは警告ログを出して実行。
+- 検証（実機）: `hyprctl dispatch "hl.dsp.focus({ monitor = "DP-1" })"` の直後にデッキのメニューボタンをタップ → `omarchy-menu` レイヤは `xywh 0 0 1200 675`（DSI-1）にだけ出現、DP-1 側には無し。`did not take focus` の警告は 0 件。メニューをもう一度タップして閉じた。
+- テスト: core 153（hypr 3件追加）。デプロイ sha256 `f14b9b36e726e26c95d23b75442e520fa01dd7392b3d55a0a0ef418c3c4a16f6`。
