@@ -106,10 +106,17 @@ pub fn key_element(k: &crate::keyboard::Keyboard, idx: usize) -> Div {
 }
 
 /// The candidate bar (preedit + candidates + page chips) filling `area`.
-pub fn candidate_strip(k: &crate::keyboard::Keyboard, area: Rect) -> Div {
+/// The hovered cell is drawn pressed while a finger slides across it.
+/// Cells are returned flat so they sit directly under the root like keys do:
+/// text style refinement only reaches absolute children of the render root.
+pub fn candidate_strip(
+    k: &crate::keyboard::Keyboard,
+    area: Rect,
+    hover: Option<duodeck_core::candidates::BarKind>,
+) -> Vec<Div> {
     let theme = &k.theme;
     let cand = &k.candidates;
-    let items = crate::candidates::layout_bar(
+    let items = duodeck_core::candidates::layout_bar(
         area.w,
         area.h,
         cand.preedit_visible && !cand.preedit.is_empty(),
@@ -117,59 +124,73 @@ pub fn candidate_strip(k: &crate::keyboard::Keyboard, area: Rect) -> Div {
         cand.has_prev,
         cand.has_next,
     );
-    let mut bar = div()
-        .absolute()
-        .left(px(area.x))
-        .top(px(area.y))
-        .w(px(area.w))
-        .h(px(area.h))
-        .font_family(SharedString::from(k.config.font_family.clone()));
+    let mut cells = Vec::new();
     for item in &items {
         let r = item.rect;
         let mut el = div()
             .absolute()
-            .left(px(r.x))
-            .top(px(r.y))
+            .left(px(area.x + r.x))
+            .top(px(area.y + r.y))
             .w(px(r.w))
             .h(px(r.h))
             .rounded(px(k.config.corner_radius))
             .flex()
             .items_center()
-            .justify_center();
+            .justify_center()
+            .font_family(SharedString::from(candidate_font(k)));
         match &item.kind {
-            crate::candidates::BarKind::Preedit => {
+            duodeck_core::candidates::BarKind::Preedit => {
+                let (size, text) =
+                    duodeck_core::candidates::fit_text(k.font_px(), r.w, &cand.preedit);
                 el = el
                     .text_color(rgba(theme.accent.to_u32_rgba()))
-                    .text_size(px(k.font_px()))
-                    .child(cand.preedit.clone());
+                    .text_size(px(size))
+                    .overflow_hidden()
+                    .child(text);
             }
-            crate::candidates::BarKind::Candidate(i) => {
+            duodeck_core::candidates::BarKind::Candidate(i) => {
                 let idx = *i;
-                let text = cand.candidates.get(idx).cloned().unwrap_or_default();
-                if cand.cursor == idx as i32 {
+                let raw = cand.candidates.get(idx).cloned().unwrap_or_default();
+                let (size, text) = duodeck_core::candidates::fit_text(k.font_px(), r.w, &raw);
+                let hovered = hover == Some(duodeck_core::candidates::BarKind::Candidate(idx));
+                let original = cand.orig.get(idx).copied().unwrap_or(idx as i32);
+                if hovered {
+                    el = el.bg(rgba(theme.key_toggled.to_u32_rgba()));
+                } else if cand.cursor == original {
                     el = el.bg(rgba(theme.candidate_highlight.to_u32_rgba()));
                 }
                 el = el
                     .text_color(rgba(theme.text.to_u32_rgba()))
-                    .text_size(px(k.font_px()))
+                    .text_size(px(size))
                     .child(text);
             }
-            crate::candidates::BarKind::PrevPage => {
+            duodeck_core::candidates::BarKind::PrevPage => {
                 el = el
                     .text_color(rgba(theme.text.to_u32_rgba()))
-                    .text_size(px(k.small_font_px()))
+                    .text_size(px(k.font_px() * 1.3))
                     .child("‹");
             }
-            crate::candidates::BarKind::NextPage => {
+            duodeck_core::candidates::BarKind::NextPage => {
                 el = el
                     .text_color(rgba(theme.text.to_u32_rgba()))
-                    .text_size(px(k.small_font_px()))
+                    .text_size(px(k.font_px() * 1.3))
                     .child("›");
             }
         }
-        bar = bar.child(el);
+        cells.push(el);
     }
-    bar
+    cells
+}
+
+/// Candidate font: a CJK-capable family, because gpui paints glyphs pulled
+/// from the fallback font at a fixed size, which made shrunk candidates bleed
+/// into their neighbours.
+fn candidate_font(k: &crate::keyboard::Keyboard) -> String {
+    if k.config.candidate_font_family.trim().is_empty() {
+        k.config.font_family.clone()
+    } else {
+        k.config.candidate_font_family.clone()
+    }
 }
 
 fn with_mouse(root: Div, cx: &mut Context<crate::keyboard::Keyboard>) -> Div {
@@ -215,10 +236,13 @@ impl Render for crate::keyboard::Keyboard {
         let toggle_w = crate::pad::toggle_rect(width, bar_h).w;
         let mut root = root;
         if self.composing() {
-            root = root.child(candidate_strip(
+            for cell in candidate_strip(
                 self,
                 Rect { x: 0.0, y: 0.0, w: width - toggle_w, h: bar_h },
-            ));
+                self.cand_slide.hover(),
+            ) {
+                root = root.child(cell);
+            }
         } else {
             let status_text = match &self.chord {
                 Some((s, t)) if t.elapsed().as_secs_f32() < 1.4 => s.clone(),

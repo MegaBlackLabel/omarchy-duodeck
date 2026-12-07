@@ -45,7 +45,31 @@ pub fn render_deck(k: &Keyboard) -> Div {
 
     // 1. Top band: candidate strip or strip items plus the mirrored bar icons.
     if composing {
-        root = root.child(candidate_strip(k, deck.strip));
+        for cell in candidate_strip(k, deck.strip, k.cand_slide.hover()) {
+            root = root.child(cell);
+        }
+    } else if k.post_space_hint() {
+        // Space just committed the prediction; keep the strip as a hint
+        // instead of snapping back to the bar icons.
+        let strip = &deck.strip;
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(strip.x + g / 2.0))
+                .top(px(strip.y + g / 2.0))
+                .w(px(strip.w - g))
+                .h(px(strip.h - g))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(cr))
+                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                .text_color(rgba(k.theme.text_dim.to_u32_rgba()))
+                .text_size(px(k.small_font_px()))
+                .font_family(family.clone())
+                .font_weight(weight)
+                .child("もう一度スペースで変換"),
+        );
     } else {
         for (item, rect) in &deck.strip_items {
             let bg: u32;
@@ -212,6 +236,11 @@ pub fn render_deck(k: &Keyboard) -> Div {
 
     // 4. Round buttons.
     for (btn, rect) in &deck.rounds {
+        // While converting, the bar is candidates only: the top-right
+        // trackpad chip used to sit on top of the last cells.
+        if (composing || k.post_space_hint()) && *btn == RoundButton::ToPad {
+            continue;
+        }
         let fg = match btn {
             RoundButton::Keyboard | RoundButton::ToPad => k.theme.accent.to_u32_rgba(),
             _ => k.theme.text.to_u32_rgba(),

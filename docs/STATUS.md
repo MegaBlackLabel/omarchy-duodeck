@@ -246,3 +246,67 @@ Not done; no packages installed.
   - `×` タップ → 2タイルに戻る。`✓` タップ → トラックパッド＋ヒントに戻る。
   - ミラーした audio アイコンをタップ → DSI-1 に `オーディオ` パネル、DP-1 の dismiss をタップで閉じてデッキ復帰。
 - 目視スクショ（DP-1/DSI-1, grim）で確認。ピッカーの名前は幅で `…` 切り、行からはみ出さない。
+
+## 変換候補のスライド選択と候補専用バー / Candidate slide & candidates-only bar (2026-12-07 JST)
+
+- **選択は指を離したとき**: 候補バーに触れるとそのセルが押下表示になり（`duodeck_core::candidates::Slide`）、指を横に滑らせるとハイライトが追随、離した位置の候補を `SelectCandidate` で確定する。着地だけでは何も選ばない。ページ矢印も離したときに `LookupTablePageUp/Down`。2本目の指はバーを奪えない。離した位置がバー外なら何も選ばない。compact（height>0）と full deck の両方で同じ経路。
+- **変換中は候補だけ**: full deck の keys ビュー右上にあったトラックパッド・チップ（`ToPad`）は composing 中は描かない。候補バーは strip 全幅（804px 相当）を使い、バーアイコンも出さない。ページ矢印は右端36px。
+- **文字がはみ出さない**: `fit_text` は ASCII 0.62em / CJK 1.0em で幅を見積もり、収まるまで縮小し、最小 9px でも入らなければ `…` で切る（以前はかなを 0.62em で数えて 14 字が 70px セルに重なっていた）。候補フォントは新設定 `candidate-font-family`（既定 `Maple Mono NF CN`、空なら `font-family`）。gpui はフォールバック・フォントのグリフを固定サイズで描くため、かなは主フォント側で持たせる。
+- 候補はセルを root 直下の絶対配置で描く（`candidate_strip` は `Vec<Div>` を返す）。入れ子のバーだと text_size の絞り込みが届かなかった。
+- 検証（実機, uinput 仮想タッチ `duodeck-vtouch` を実行時マップ）:
+  - ユーザーの実例（愛 / ああ / あ）を kimpanel に注入 → 3等分のセルに大きく表示、最初のセルが accent、ToPad チップ無し。
+  - 8×長いカナ（10字）→ 各セル内に縮小、はみ出し無し。8×40字 ASCII → `…` 切り。
+  - 候補0→候補2へスライド → D-Bus で `SelectCandidate(2)` が1回だけ（着地では出ない）。4→4 のスライドで `SelectCandidate(4)`。
+  - `cargo test -p duodeck-core`: **144 tests pass**（Slide 5件、fit_text 4件、CJK/ASCII 幅 1件を含む）。
+- デプロイ sha256 `9d3f1c1321e3a84f5c8f7df4ba99db98077c4b34ae160e3ad8a2f0b10a3af0b6`（バックアップ `~/.local/bin/duodeck.bak-pre-cands`）。サービス active。
+- 補足: duodeck を再起動すると、既に生きている fcitx5 の入力コンテキストは古い kimpanel 接続のまま候補を送らないことがある（新しい入力コンテキスト＝新しいターミナルで直る）。検証は新規ターミナルで行った。fcitx5 を再起動すれば全コンテキストが再接続する。
+
+## 変換中の左右フリック / Horizontal flick while converting (2026-12-07 JST)
+
+- 変換中（kimpanel が候補/プリエディットを持つ間）だけ、パッド面の**1本指・高速の横スワイプ**をフリックとして扱う。右フリック = Space（次の候補へ）、左フリック = Shift+Space（前の候補へ）。パッドビューの大きなトラックパッドと、キービューの下パッドの両方。
+- 検出（`duodeck-core::trackpad`）: 移動 ≥28px、横移動が縦の1.5倍以上、触れてから ≤300ms。検出した時点でそのジェスチャのポインタ移動は止め、離したときに `PointerOut::Flick(Left|Right)` を1回だけ出す。タップ/タップドラッグ/2本指スクロール/3本指ホイールには影響しない。
+- 変換していないときはフリック無効で、速い横スワイプでも通常どおりポインタが動く。有効判定はジェスチャの各イベント時点の `composing()` で行う（候補状態が変わっても古いフラグが残らない）。
+- フリックは仮想ポインタには流さない（`duodeck-vk` は無視）。`Keyboard::handle_pad_outputs` がフリックだけ取り出し、変換中なら IME に Space / Shift+Space を送る。compact（height>0）も同じ経路。
+- 検証（実機, uinput 仮想タッチ）:
+  - 変換中に右フリック: カーソル 200→231（最初の1イベント分だけ）、ログ `flick Right -> IME candidate shift`、`あい` が `愛` に変換されるのを確認。
+  - 左フリック: `flick Left`（キービューの小パッド）。
+  - 非変換中の同じスワイプ: カーソル 231→0 まで移動し、フリックは出ない。
+  - `cargo test -p duodeck-core`: **150 tests pass**（flick 6件追加）。
+- デプロイ sha256 `387d72d5133d92673d9646e8c0d862c5ae8a353813afdb8884695a1cec2d31a5`。サービス active。
+- 注意: この fcitx5 + kimpanel 構成では、予測候補が出ている状態の Space が予測を確定して変換表を閉じることがある（IME 側の挙動）。左右フリックはその Space を送っているだけ。
+
+## 候補の間引きとページ矢印 / Candidate cleanup & page arrows (2026-12-07 JST)
+
+- `[ひらがな]` `[全]` `[アルファベット]` のような入力モード/注釈だけの候補は表示しない。実候補に付く注釈（`亞 [亜の旧字体]`）は落として候補本体（`亞`）だけ出す。判定は `duodeck-kimpanel::clean_candidate`。
+- 間引いた分だけ表示 index と IME の index がずれるので、`CandidateState.orig`（表示 index → fcitx lookup-table index）を持ち、タップ/スライド確定時に元 index で `SelectCandidate` を送る。カーソルの highlight も元 index で比較。
+- `ShowLookupTable(false)` で候補・orig をクリア（隠した表が残って古い候補が出続けるのを防ぐ）。
+- ページ矢印は両端: `‹` は左端、`›` は右端。幅 56px（`candidates::PAGE_ARROW_W`）、文字は `font-size × 1.3`。候補はその内側に割り付く。
+- 検証（実機, fcitx5 と duodeck を再起動した素の状態から）:
+  - `a` 入力 → 予測「愛 ああ [ひらがな] ああ愛」→ **スペース1回**で変換表「愛 あ 亜 有 在 ア 吾 阿 + ›」が出る（`亞 [亜の旧字体]` は `亞` 表示）。
+  - `›` をタップ → 2ページ目で左端に `‹` が出る（端に配置、文字も大きい）。
+  - `cargo test -p duodeck-core`: 150 / `cargo test -p duodeck-kimpanel`: 4 件 pass。
+- デプロイ sha256 `73318be342507767ddc7ba0c9f5587bc2615277804f8f6149a356add12070b30`。
+
+## スペースの暴走 / Space key runaway (2026-12-07 JST)
+
+- 症状: 変換中にスペースを1回押しただけで候補が延々と進む。`busctl monitor` で `org.kde.impanel2.SetLookupTable` が **40/秒**（Hyprland の repeat_rate）流れ続けることを確認。IME を止めても（`fcitx5-remote -c`）アプリにスペースが連打され続けた。
+- 原因: Hyprland 0.57 の既知バグ。fcitx5 の IME grab（`zwp_input_method_v2`）越しにキーリリースが落ち、キーリピートのタイマーが孤児化する（hyprwm/Hyprland #15968, #16275, #16299）。仮想キーボードのスペースで再現し、**別のキーを押すと止まる**。実機キーボードのスペースでは起きない。
+- 回避策（`duodeck-vk`）: スペースの release の 25ms 後に、使われないキー **F24**（evdev 194）を press/release して孤児化したリピートを止める。副作用なし（IME/アプリは無視）。`SetLookupTable` の流量が 140回/5s → 0〜2回/5s に戻るのを実機で確認。
+- なお、スペース1回で変換表が出るかは IME の状態依存: 予測候補が出ている最中のスペースは、fcitx5+Mozc が予測を確定して表を閉じることがある（IME 側）。`fcitx5-remote` の直後など、プリエディットが変換済みの状態では確定として振る舞うことがある。
+- 検証: `cargo test -p duodeck-core` 150 / `-p duodeck-kimpanel` 4 pass。デプロイ sha256 `0284cc3441bfcab2bfdc41cb581dba1a8a559d023df230505d6071c6b457a956`。
+
+## スペース修正の追加調査 / Space follow-up (2026-12-07 JST)
+
+- スペースのリピート暴走は、**解放イベントだけ**（KEY_UNKNOWN 240 の release、押下なし）を 25ms 後に送る方式に落ち着いた。押下を伴わないので IME には何も届かない。実測で `SetLookupTable` は 1回/5s 程度（暴走時 140回/5s）。
+- kimpanel が死ぬと fcitx は自前の候補ウィンドウを出し、候補が重なって見える。`Kimpanel::spawn` のスレッドを再起動ループにし、`RequestName` の reply 1/4 以外は 700ms 後に再試行、成功ごとに `PanelCreated` を再送するようにした。duodeck 再起動で fcitx 側ログに `Kimpanel new owner: :1.xxx` が再び出るのを確認。
+- `ShowLookupTable(false)` で候補を消さないように変更（予測表の hide が変換表の直後に来て、出たばかりの候補を消していた）。空の SetLookupTable が来たら消える。
+- **スペース1回で変換候補が出るかは IME 次第**。fcitx5+Mozc の予測候補表示中は、スペースが「予測の確定」として働き、変換表を開かずに確定することがある（アプリ側からは制御不可。Tab は予測内の移動になるだけ）。予測（サジェスト）を切ればスペース＝変換に固定できるが、入力中の「愛 ああ あ」履歴も出なくなる。
+- 検証: core 150 / kimpanel 4 tests。デプロイ sha256 `752ba7b33c764fca1216c30232b66f569ca125f013194feaffc881f244b54e00`。
+
+## スペース後の帯ヒント / Post-space strip hint (2026-12-07 JST)
+
+- 変換表が出ている最中にスペースを押して表が閉じたとき、帯が即座にバーアイコンへ戻らないようにした。代わりに 2.5 秒間 `もう一度スペースで変換` を表示する（`Keyboard::post_space_hint`）。その間は右のトラックパッド・チップも隠し、帯へのタップは無視。
+- 判定は Space（コード57）の press を出した時点で `composing()` だったか。別のキーを押すと即座にヒントを解除。タイマーで 2.5 秒後にアイコンへ戻る。
+- IME の挙動自体は変えない（予測オン設定のまま。スペース1回目の意味は fcitx5+Mozc が決める）。
+- 実機: `a` → 予測 → スペースで `もう一度スペースで変換` が帯に出る → 3秒後にアイコンへ復帰、を DP-1 のスクショで確認した。
+- デプロイ sha256 `cf5fecb90c2f15ce979dad09ab66f1f913fe20e9f943da173fc67e07a833871d`。

@@ -172,6 +172,9 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                             }
                             vp.frame();
                         }
+                        // The app consumes flicks before emitting to the
+                        // pointer; they never reach this queue in practice.
+                        PointerOut::Flick(_) => {}
                         PointerOut::ScrollStop => {
                             debug!("vp: scroll stop");
                             vp.axis_source(wl_pointer::AxisSource::Finger);

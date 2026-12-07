@@ -21,7 +21,7 @@ use duodeck_core::deck::{deck_layout_opts, DeckLayout, DeckOptions, DeckView, AP
 use duodeck_core::trackpad::{Gesture, PadButton, PadConfig};
 use duodeck_vk::{VirtualKeyboard, VirtualPointer};
 
-use crate::candidates::{hit, layout_bar, BarKind};
+use duodeck_core::candidates::{hit, layout_bar, BarKind, Slide};
 use crate::pad::{toggle_rect, PadTarget};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,6 +79,12 @@ pub struct Keyboard {
     pub pinned: Vec<String>,
     /// Picker page while the app picker replaces the trackpad.
     pub picker: Option<usize>,
+    /// Candidate-bar slide tracking (select on lift, not on landing).
+    /// Just pressed Space while converting: keep the strip as a hint instead of
+    /// snapping back to the bar icons.
+    pub post_space: Option<Instant>,
+    pub cand_slide: Slide,
+    cand_area: duodeck_core::layout::Rect,
     deck_opts: Option<DeckOptions>,
     pub active_ws: Option<u8>,
     pub status: duodeck_core::status::Status,
@@ -168,6 +174,9 @@ impl Keyboard {
             apps,
             pinned,
             picker: None,
+            post_space: None,
+            cand_slide: Slide::default(),
+            cand_area: duodeck_core::layout::Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
             deck_opts: None,
             active_ws: None,
             status: Default::default(),
@@ -309,6 +318,15 @@ impl Keyboard {
         }
 
         k
+    }
+
+    /// True while the "press space again" hint should replace the strip.
+    pub fn post_space_hint(&self) -> bool {
+        const HINT_MS: u128 = 2500;
+        self.post_space
+            .map(|t| t.elapsed().as_millis() < HINT_MS)
+            .unwrap_or(false)
+            && !self.composing()
     }
 
     pub fn composing(&self) -> bool {
@@ -532,7 +550,8 @@ impl Keyboard {
                 self.set_mode(Mode::Pad, cx);
                 return;
             }
-            self.handle_candidate_tap(x, y);
+            let area = self.compact_candidate_area();
+            self.cand_down(id, area, x, y);
             return;
         }
         self.ensure_layout(self.width);
@@ -561,6 +580,10 @@ impl Keyboard {
     }
 
     pub(crate) fn on_motion(&mut self, id: i64, x: f32, y: f32, _cx: &mut Context<Self>) {
+        if self.cand_slide.active_for(id) {
+            self.cand_motion(id, x, y);
+            return;
+        }
         if !self.fingers.contains_key(&id) {
             return;
         }
@@ -588,6 +611,10 @@ impl Keyboard {
     }
 
     pub(crate) fn on_up(&mut self, id: i64, _cx: &mut Context<Self>) {
+        if let Some(kind) = self.cand_up(id) {
+            self.apply_candidate(kind);
+            return;
+        }
         self.repeaters.remove(&id);
         if let Some(Some(i)) = self.fingers.remove(&id) {
             self.lit.remove(&i);
@@ -595,6 +622,7 @@ impl Keyboard {
     }
 
     pub(crate) fn on_cancel(&mut self, _cx: &mut Context<Self>) {
+        self.cand_cancel();
         self.fingers.clear();
         self.lit.clear();
         self.repeaters.clear();
@@ -645,6 +673,29 @@ impl Keyboard {
             }
         }
         if !batch.is_empty() {
+            let space = batch.iter().any(|out| {
+                matches!(out, Output::Key { code: 57, pressed: true })
+            });
+            let other_key = batch.iter().any(|out| {
+                matches!(out, Output::Key { code, pressed: true } if *code != 57)
+                    || matches!(out, Output::Text(_))
+            });
+            if space && self.composing() {
+                self.post_space = Some(Instant::now());
+                let hint_task = cx.spawn(async move |this, cx| {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(2500))
+                        .await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.post_space = None;
+                        cx.notify();
+                    });
+                });
+                self._tasks.push(hint_task);
+                cx.notify();
+            } else if other_key {
+                self.post_space = None;
+            }
             if let Some(vk) = &self.vk {
                 vk.emit(batch);
             }
@@ -672,22 +723,23 @@ impl Keyboard {
         cx.notify();
     }
 
-    fn handle_candidate_tap(&mut self, x: f32, y: f32) {
+    /// Candidate bar of the compact layout (the full deck passes its strip).
+    pub(crate) fn compact_candidate_area(&self) -> duodeck_core::layout::Rect {
         let bar_h = self.config.candidate_bar_height;
-        let area = duodeck_core::layout::Rect {
+        duodeck_core::layout::Rect {
             x: 0.0,
             y: 0.0,
-            w: self.width - toggle_rect(self.width, bar_h).w,
+            w: (self.width - toggle_rect(self.width, bar_h).w).max(0.0),
             h: bar_h,
-        };
-        self.handle_candidate_tap_in(area, x, y);
+        }
     }
 
-    pub(crate) fn handle_candidate_tap_in(&mut self, area: duodeck_core::layout::Rect, x: f32, y: f32) {
-        let Some(kp) = &self.kimpanel else {
-            return;
-        };
-        let (x, y) = (x - area.x, y - area.y);
+    pub(crate) fn candidate_kind_at(
+        &self,
+        area: duodeck_core::layout::Rect,
+        x: f32,
+        y: f32,
+    ) -> Option<BarKind> {
         let items = layout_bar(
             area.w,
             area.h,
@@ -696,13 +748,59 @@ impl Keyboard {
             self.candidates.has_prev,
             self.candidates.has_next,
         );
-        if let Some(kind) = hit(&items, x, y) {
-            match kind {
-                BarKind::Candidate(i) => kp.request(PanelRequest::Select(i as i32)),
-                BarKind::PrevPage => kp.request(PanelRequest::PageUp),
-                BarKind::NextPage => kp.request(PanelRequest::PageDown),
-                BarKind::Preedit => {}
+        hit(&items, x - area.x, y - area.y)
+    }
+
+    /// Starts a slide on the candidate bar; the cell is only committed on lift.
+    pub(crate) fn cand_down(
+        &mut self,
+        id: i64,
+        area: duodeck_core::layout::Rect,
+        x: f32,
+        y: f32,
+    ) -> bool {
+        let kind = self.candidate_kind_at(area, x, y);
+        if !self.cand_slide.down(id, kind) {
+            return false;
+        }
+        self.cand_area = area;
+        true
+    }
+
+    pub(crate) fn cand_motion(&mut self, id: i64, x: f32, y: f32) {
+        let area = self.cand_area;
+        let kind = self.candidate_kind_at(area, x, y);
+        self.cand_slide.motion(id, kind);
+    }
+
+    pub(crate) fn cand_up(&mut self, id: i64) -> Option<BarKind> {
+        self.cand_slide.up(id)
+    }
+
+    pub(crate) fn cand_cancel(&mut self) {
+        self.cand_slide.cancel();
+    }
+
+    pub(crate) fn apply_candidate(&mut self, kind: BarKind) {
+        let Some(kp) = &self.kimpanel else {
+            return;
+        };
+        match kind {
+            BarKind::Candidate(i) => {
+                // The visible list drops mode/annotation chips, so translate
+                // the tapped cell back to the IME's lookup-table index.
+                let original = self
+                    .candidates
+                    .orig
+                    .get(i)
+                    .copied()
+                    .unwrap_or(i as i32);
+                log::debug!("duodeck: kimpanel select {original} (cell {i})");
+                kp.request(PanelRequest::Select(original));
             }
+            BarKind::PrevPage => kp.request(PanelRequest::PageUp),
+            BarKind::NextPage => kp.request(PanelRequest::PageDown),
+            BarKind::Preedit => {}
         }
     }
 

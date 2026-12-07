@@ -21,6 +21,12 @@ impl Button {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Flick {
+    Left,
+    Right,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum PointerOut {
     Motion { dx: f64, dy: f64 },
@@ -29,6 +35,9 @@ pub enum PointerOut {
     ScrollStop,
     /// Wheel-style steps from a three-finger swipe; dy > 0 = scroll down, dx > 0 = right.
     ScrollDiscrete { dx: i32, dy: i32 },
+    /// A fast horizontal one-finger swipe; the app turns this into IME
+    /// space shifts while converting.
+    Flick(Flick),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -92,6 +101,13 @@ pub fn gain(cfg: &PadConfig, speed_px_per_ms: f32) -> f32 {
     cfg.sensitivity * (1.1 + cfg.acceleration * 2.1 * t)
 }
 
+/// A one-finger swipe shorter than this is still pointer motion.
+pub const FLICK_MIN_DISTANCE: f32 = 28.0;
+/// Horizontal travel must dominate vertical by this factor.
+pub const FLICK_DOMINANCE: f32 = 1.5;
+/// Slower swipes are pointer drags, not flicks.
+pub const FLICK_MAX_MS: u64 = 300;
+
 #[derive(Clone, Copy, Debug)]
 struct Finger {
     start_x: f32,
@@ -121,6 +137,10 @@ pub struct Gesture {
     drag_happened: bool,
     drag_pending: bool,
     last_tap_up: Option<u64>,
+    /// Enabled by the app while the IME is converting.
+    flick: bool,
+    flicking: bool,
+    flick_dir: Flick,
 }
 
 impl Gesture {
@@ -143,11 +163,23 @@ impl Gesture {
             drag_happened: false,
             drag_pending: false,
             last_tap_up: None,
+            flick: false,
+            flicking: false,
+            flick_dir: Flick::Right,
         }
     }
 
     pub fn set_config(&mut self, cfg: PadConfig) {
         self.cfg = cfg;
+    }
+
+    /// While the IME is converting, a fast horizontal one-finger swipe turns
+    /// into a candidate shift instead of pointer travel.
+    pub fn set_flick(&mut self, enabled: bool) {
+        self.flick = enabled;
+        if !enabled {
+            self.flicking = false;
+        }
     }
 
     fn confirmed_count(&self) -> usize {
@@ -227,6 +259,7 @@ impl Gesture {
         self.drag_button_held = false;
         self.drag_happened = false;
         self.drag_pending = false;
+        self.flicking = false;
     }
 
     pub fn down(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
@@ -252,6 +285,7 @@ impl Gesture {
             self.drag_button_held = false;
             self.drag_happened = false;
             self.drag_pending = false;
+            self.flicking = false;
 
             if let Some(lt) = self.last_tap_up.take() {
                 if self.cfg.tap_drag && t_ms >= lt && t_ms - lt <= self.cfg.tap_drag_ms {
@@ -438,6 +472,35 @@ impl Gesture {
             return out;
         }
 
+        if self.flicking {
+            if let Some(fp) = self.fingers.get_mut(&id) {
+                fp.last_x = x;
+                fp.last_y = y;
+                fp.last_t = t_ms;
+            }
+            return out;
+        }
+
+        if self.flick && self.max_fingers == 1 {
+            let total_x = x - f.start_x;
+            let total_y = y - f.start_y;
+            let elapsed = t_ms.saturating_sub(f.down_t);
+            if total_x.abs() >= FLICK_MIN_DISTANCE
+                && total_x.abs() >= total_y.abs() * FLICK_DOMINANCE
+                && elapsed <= FLICK_MAX_MS
+            {
+                self.flicking = true;
+                self.flick_dir = if total_x > 0.0 { Flick::Right } else { Flick::Left };
+                self.moved = true;
+                if let Some(fp) = self.fingers.get_mut(&id) {
+                    fp.last_x = x;
+                    fp.last_y = y;
+                    fp.last_t = t_ms;
+                }
+                return out;
+            }
+        }
+
         // Single-finger pointer motion.
         let dx = x - f.last_x;
         let dy = y - f.last_y;
@@ -531,6 +594,13 @@ impl Gesture {
 
         if self.fingers.is_empty() {
             let duration = t_ms.saturating_sub(self.gesture_start);
+
+            if self.flicking {
+                self.flicking = false;
+                out.push(PointerOut::Flick(self.flick_dir));
+                self.reset_gesture();
+                return out;
+            }
 
             if self.drag_happened {
                 // no click
@@ -1240,6 +1310,7 @@ mod tests {
                 PointerOut::Motion { .. } | PointerOut::Scroll { .. } => panic!("unexpected {o:?}"),
                 PointerOut::Button { .. } => panic!("no click after a swipe"),
                 PointerOut::ScrollStop => panic!("no stop for a swipe"),
+                PointerOut::Flick(_) => panic!("no flick for a three-finger swipe"),
             })
             .sum();
         // 100 px of travel, minus the part before the slop, at 30 px a step;
@@ -1365,5 +1436,86 @@ mod tests {
         assert!(after
             .iter()
             .any(|e| matches!(e, PointerOut::Scroll { .. })));
+    }
+
+    fn flick_gesture(right: bool, enable: bool) -> Vec<PointerOut> {
+        let mut g = Gesture::new(PadConfig::default());
+        g.set_flick(enable);
+        let sign = if right { 1.0 } else { -1.0 };
+        let mut out = g.down(1, 400.0, 300.0, 0);
+        out.extend(g.motion(1, 400.0 + sign * 34.0, 302.0, 40));
+        out.extend(g.motion(1, 400.0 + sign * 68.0, 303.0, 80));
+        out.extend(g.motion(1, 400.0 + sign * 150.0, 305.0, 120));
+        out.extend(g.up(1, 140));
+        out
+    }
+
+    #[test]
+    fn right_flick_converts_and_stops_pointer_motion() {
+        let out = flick_gesture(true, true);
+        assert_eq!(
+            out.iter()
+                .filter(|o| matches!(o, PointerOut::Flick(_)))
+                .count(),
+            1,
+            "{out:?}"
+        );
+        assert!(matches!(out.last(), Some(PointerOut::Flick(Flick::Right))));
+        assert!(!out.iter().any(|o| matches!(o, PointerOut::Button { .. })));
+        assert!(
+            !out.iter().any(|o| matches!(o, PointerOut::Motion { .. })),
+            "the swipe must not also drag the pointer: {out:?}"
+        );
+    }
+
+    #[test]
+    fn left_flick_reports_left() {
+        let out = flick_gesture(false, true);
+        assert!(matches!(out.last(), Some(PointerOut::Flick(Flick::Left))));
+    }
+
+    #[test]
+    fn flicks_only_exist_while_converting() {
+        let out = flick_gesture(true, false);
+        assert!(!out.iter().any(|o| matches!(o, PointerOut::Flick(_))));
+        assert!(out.iter().any(|o| matches!(o, PointerOut::Motion { .. })));
+    }
+
+    #[test]
+    fn a_slow_horizontal_drag_is_not_a_flick() {
+        let mut g = Gesture::new(PadConfig::default());
+        g.set_flick(true);
+        let mut out = g.down(1, 400.0, 300.0, 0);
+        out.extend(g.motion(1, 410.0, 300.0, 100));
+        out.extend(g.motion(1, 450.0, 301.0, 350));
+        out.extend(g.motion(1, 470.0, 302.0, 500));
+        out.extend(g.up(1, 600));
+        assert!(!out.iter().any(|o| matches!(o, PointerOut::Flick(_))));
+    }
+
+    #[test]
+    fn a_fast_vertical_swipe_is_not_a_flick() {
+        let mut g = Gesture::new(PadConfig::default());
+        g.set_flick(true);
+        let mut out = g.down(1, 400.0, 300.0, 0);
+        out.extend(g.motion(1, 402.0, 340.0, 40));
+        out.extend(g.motion(1, 404.0, 380.0, 80));
+        out.extend(g.up(1, 100));
+        assert!(!out.iter().any(|o| matches!(o, PointerOut::Flick(_))));
+    }
+
+    #[test]
+    fn two_finger_scroll_is_never_a_flick() {
+        let mut g = Gesture::new(PadConfig::default());
+        g.set_flick(true);
+        let mut out = g.down(1, 400.0, 300.0, 0);
+        out.extend(g.down(2, 500.0, 300.0, 5));
+        out.extend(g.motion(1, 460.0, 302.0, 40));
+        out.extend(g.motion(2, 560.0, 302.0, 45));
+        out.extend(g.motion(1, 520.0, 304.0, 80));
+        out.extend(g.motion(2, 620.0, 304.0, 85));
+        out.extend(g.up(1, 120));
+        out.extend(g.up(2, 125));
+        assert!(!out.iter().any(|o| matches!(o, PointerOut::Flick(_))));
     }
 }

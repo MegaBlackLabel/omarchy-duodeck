@@ -7,6 +7,7 @@ use duodeck_core::apps::{self, AppEntry};
 use duodeck_core::bar;
 use duodeck_core::deck::{deck_hit, DeckHit, RoundButton, StripItem, Tile};
 use duodeck_core::keys::{Modifier, Named};
+use duodeck_core::trackpad::{Flick, PointerOut};
 use duodeck_core::layout::KeyAction;
 
 use crate::keyboard::{Keyboard, Mode};
@@ -17,8 +18,13 @@ impl Keyboard {
         let Some(deck) = self.deck.clone() else {
             return;
         };
+        if !self.composing() && self.post_space_hint() && deck.strip.contains(x, y) {
+            self.pad_fingers.insert(id, PadTarget::Ignored);
+            return;
+        }
         if self.composing() && deck.strip.contains(x, y) {
-            self.handle_candidate_tap_in(deck.strip, x, y);
+            // Candibar slide: the highlight follows the finger, the lift selects.
+            self.cand_down(id, deck.strip, x, y);
             self.pad_fingers.insert(id, PadTarget::Ignored);
             return;
         }
@@ -31,9 +37,10 @@ impl Keyboard {
                     return;
                 }
                 self.pad_fingers.insert(id, PadTarget::Surface);
+                self.gesture.set_flick(self.composing());
                 let t = self.now_ms();
                 let outs = self.gesture.down(id, x, y, t);
-                self.emit_pointer(outs);
+                self.handle_pad_outputs(outs, cx);
                 if self.gesture.has_pending_tap_drag() {
                     self.ensure_pad_hold_task(cx);
                 }
@@ -109,11 +116,17 @@ impl Keyboard {
     }
 
     pub fn deck_motion(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Keyboard>) {
+        if self.cand_slide.active_for(id) {
+            self.cand_motion(id, x, y);
+            cx.notify();
+            return;
+        }
         match self.pad_fingers.get(&id) {
             Some(PadTarget::Surface) => {
+                self.gesture.set_flick(self.composing());
                 let t = self.now_ms();
                 let outs = self.gesture.motion(id, x, y, t);
-                self.emit_pointer(outs);
+                self.handle_pad_outputs(outs, cx);
             }
             Some(_) => {}
             None => self.on_motion(id, x, y, cx),
@@ -121,11 +134,17 @@ impl Keyboard {
     }
 
     pub fn deck_up(&mut self, id: i64, cx: &mut Context<Keyboard>) {
+        if let Some(kind) = self.cand_up(id) {
+            self.apply_candidate(kind);
+            cx.notify();
+            return;
+        }
         match self.pad_fingers.remove(&id) {
             Some(PadTarget::Surface) => {
+                self.gesture.set_flick(self.composing());
                 let t = self.now_ms();
                 let outs = self.gesture.up(id, t);
-                self.emit_pointer(outs);
+                self.handle_pad_outputs(outs, cx);
             }
             Some(_) => {}
             None => self.on_up(id, cx),
@@ -133,8 +152,44 @@ impl Keyboard {
     }
 
     pub fn deck_cancel(&mut self, cx: &mut Context<Keyboard>) {
+        self.cand_cancel();
         self.pad_cancel(cx);
         self.on_cancel(cx);
+    }
+
+    /// Pointer output from the trackpad. A flick never reaches the virtual
+    /// pointer; while converting it shifts the IME candidate instead.
+    pub(crate) fn handle_pad_outputs(
+        &mut self,
+        outs: Vec<PointerOut>,
+        cx: &mut Context<Keyboard>,
+    ) {
+        let mut flick = None;
+        let mut rest = Vec::with_capacity(outs.len());
+        for out in outs {
+            match out {
+                PointerOut::Flick(dir) => flick = Some(dir),
+                other => rest.push(other),
+            }
+        }
+        self.emit_pointer(rest);
+        if let Some(dir) = flick {
+            if self.composing() {
+                self.flick_convert(dir, cx);
+            }
+        }
+    }
+
+    /// Right flick = Space (next candidate); left = Shift+Space (previous).
+    fn flick_convert(&mut self, dir: Flick, cx: &mut Context<Keyboard>) {
+        log::info!("duodeck: flick {:?} -> IME candidate shift", dir);
+        match dir {
+            Flick::Right => self.press_action(KeyAction::Char(' '), cx),
+            Flick::Left => {
+                self.press_action(KeyAction::Modifier(Modifier::Shift), cx);
+                self.press_action(KeyAction::Char(' '), cx);
+            }
+        }
     }
 
     fn press_action(&mut self, action: KeyAction, cx: &mut Context<Keyboard>) {

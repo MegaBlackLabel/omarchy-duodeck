@@ -39,7 +39,7 @@ impl Keyboard {
         }
 
         let outs = self.gesture.cancel();
-        self.emit_pointer(outs);
+        self.handle_pad_outputs(outs, cx);
 
         let held: Vec<PadButton> = self.pad_held.iter().copied().collect();
         let mut releases = Vec::new();
@@ -102,9 +102,10 @@ impl Keyboard {
             None => {
                 if layout.surface.contains(x, y) {
                     self.pad_fingers.insert(id, PadTarget::Surface);
+                    self.gesture.set_flick(self.composing());
                     let t = self.now_ms();
                     let outs = self.gesture.down(id, x, y, t);
-                    self.emit_pointer(outs);
+                    self.handle_pad_outputs(outs, cx);
                     if self.gesture.has_pending_tap_drag() {
                         self.ensure_pad_hold_task(cx);
                     }
@@ -122,9 +123,10 @@ impl Keyboard {
             None => return,
         };
         if target == PadTarget::Surface {
+            self.gesture.set_flick(self.composing());
             let t = self.now_ms();
             let outs = self.gesture.motion(id, x, y, t);
-            self.emit_pointer(outs);
+            self.handle_pad_outputs(outs, cx);
             cx.notify();
         }
     }
@@ -137,9 +139,10 @@ impl Keyboard {
 
         match target {
             PadTarget::Surface => {
+                self.gesture.set_flick(self.composing());
                 let t = self.now_ms();
                 let outs = self.gesture.up(id, t);
-                self.emit_pointer(outs);
+                self.handle_pad_outputs(outs, cx);
             }
             PadTarget::Button(b) => {
                 let still = self
@@ -163,7 +166,7 @@ impl Keyboard {
 
     pub fn pad_cancel(&mut self, cx: &mut Context<Keyboard>) {
         let outs = self.gesture.cancel();
-        self.emit_pointer(outs);
+        self.handle_pad_outputs(outs, cx);
 
         let held: Vec<PadButton> = self.pad_held.iter().copied().collect();
         let mut releases = Vec::new();

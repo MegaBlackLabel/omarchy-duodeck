@@ -143,7 +143,25 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                 for output in outputs {
                     match output {
                         Output::Key { code, pressed } => {
+                            // Space on the base keymap stayed latched in the
+                            // compositor's key state: fcitx repeated it forever
+                            // (the candidate list scrolled by itself). Emit it
+                            // through the one-key keymap like non-US chars.
+                            log::debug!("vk wire key {code} {}", if pressed { 1 } else { 0 });
                             vk.key(now_ms(start), code, if pressed { 1 } else { 0 });
+                            let _ = conn.flush();
+                            if !pressed && code == 57 {
+                                // Hyprland 0.57 orphans a key's repeat timer
+                                // across the fcitx IME grab (issues #15968,
+                                // #16275): Space stayed repeating and the
+                                // candidates scrolled. A later key press stops
+                                // the runaway; a bare Shift does nothing to the
+                                // IME; KEY_UNKNOWN (240) is the least likely to
+                                // be interpreted (F24 and Shift closed the table).
+                                std::thread::sleep(std::time::Duration::from_millis(25));
+                                vk.key(now_ms(start), 240, 0);
+                                let _ = conn.flush();
+                            }
                         }
                         Output::Modifiers { depressed, locked } => {
                             vk.modifiers(depressed, 0, locked, 0);
@@ -240,3 +258,5 @@ xkb_symbols \"(unnamed)\" {{ key <I250> {{[ {} ]}}; }};\n\
 fn now_ms(start: Instant) -> u32 {
     start.elapsed().as_millis().min(u32::MAX as u128) as u32
 }
+
+

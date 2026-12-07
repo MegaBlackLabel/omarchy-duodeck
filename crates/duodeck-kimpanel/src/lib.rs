@@ -11,6 +11,9 @@ pub struct CandidateState {
     pub preedit: String,
     pub preedit_visible: bool,
     pub candidates: Vec<String>,
+    /// Original fcitx lookup-table index for each visible candidate (mode or
+    /// annotation-only entries are dropped from `candidates`).
+    pub orig: Vec<i32>,
     pub labels: Vec<String>,
     pub cursor: i32,
     pub has_prev: bool,
@@ -47,10 +50,16 @@ impl Kimpanel {
         let thread_on_event = on_event.clone();
         let thread = std::thread::Builder::new()
             .name("duodeck-kimpanel".into())
-            .spawn(move || {
-                let result = zbus::block_on(run(requests_rx, thread_on_event.clone()));
-                if let Err(err) = result {
-                    (thread_on_event.as_ref())(PanelEvent::Error(format!("{err:#}")));
+            .spawn(move || loop {
+                // The panel name or connection can be lost (another instance,
+                // a bus hiccup); fcitx then drops the kimpanel and keeps its
+                // own window. Re-register and announce the panel again.
+                match zbus::block_on(run(requests_rx.clone(), thread_on_event.clone())) {
+                    Ok(()) => break,
+                    Err(err) => {
+                        (thread_on_event.as_ref())(PanelEvent::Error(format!("{err:#}")));
+                        std::thread::sleep(std::time::Duration::from_millis(700));
+                    }
                 }
             })
             .expect("failed to spawn duodeck-kimpanel thread");
@@ -88,6 +97,13 @@ impl Impanel2 {
         cursor: i32,
         _layout: i32,
     ) {
+        log::debug!(
+            "kimpanel: SetLookupTable labels={} texts={} attrs={} prev={has_prev} next={has_next} cursor={cursor} first={:?}",
+            labels.len(),
+            texts.len(),
+            _attrs.len(),
+            texts.first()
+        );
         let snapshot = {
             let mut state = self
                 .state
@@ -127,10 +143,50 @@ pub fn apply_lookup_table(
     cursor: i32,
 ) {
     state.labels = labels;
-    state.candidates = texts;
+    let (shown, orig) = visible_candidates(&texts);
+    state.candidates = shown;
+    state.orig = orig;
     state.has_prev = has_prev;
     state.has_next = has_next;
     state.cursor = cursor;
+}
+
+/// Display text for a lookup-table entry, or None when the entry is only an
+/// input-mode/annotation chip ("[ひらがな]", "[全]", "[アルファベット]").
+/// Annotations trailing a real candidate ("亞 [亜の旧字体]") are dropped.
+pub fn clean_candidate(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    if trimmed.starts_with('[') {
+        return None;
+    }
+    let mut out = String::new();
+    let mut depth = 0usize;
+    for ch in trimmed.chars() {
+        match ch {
+            '[' => depth += 1,
+            ']' => depth = depth.saturating_sub(1),
+            c if depth == 0 => out.push(c),
+            _ => {}
+        }
+    }
+    let out = out.trim().to_string();
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+fn visible_candidates(texts: &[String]) -> (Vec<String>, Vec<i32>) {
+    let mut shown = Vec::with_capacity(texts.len());
+    let mut orig = Vec::with_capacity(texts.len());
+    for (index, text) in texts.iter().enumerate() {
+        if let Some(clean) = clean_candidate(text) {
+            shown.push(clean);
+            orig.push(index as i32);
+        }
+    }
+    (shown, orig)
 }
 
 enum Incoming {
@@ -166,7 +222,9 @@ async fn run(
         .await?;
 
     let request_name_reply = reply.body().deserialize::<u32>()?;
-    if request_name_reply != 1 {
+    // 1 = primary owner, 4 = already the owner; 2/3 mean another panel has it,
+    // so retry rather than giving up on the IME for the whole session.
+    if request_name_reply != 1 && request_name_reply != 4 {
         bail!(
             "failed to acquire org.kde.impanel (RequestName reply {request_name_reply})"
         );
@@ -304,6 +362,7 @@ fn handle_signal(
             Ok(true)
         }
         "UpdatePreeditText" => {
+            log::debug!("kimpanel: UpdatePreeditText");
             let (text, _attr) = body.deserialize::<(String, String)>()?;
             update_state(state, |state| {
                 state.preedit = text;
@@ -317,6 +376,11 @@ fn handle_signal(
         "ShowLookupTable" => {
             let visible = body.deserialize::<bool>()?;
             update_state(state, |state| {
+                // Do not clear the list here: fcitx sends the hide for the
+                // prediction table around the same moment as the conversion
+                // table, and clearing wiped the fresh candidates (Space looked
+                // like it did nothing until pressed twice). An empty
+                // SetLookupTable clears them instead.
                 state.table_visible = visible;
             });
             Ok(true)
@@ -403,11 +467,37 @@ mod tests {
 
         assert_eq!(state.labels, vec!["1", "2"]);
         assert_eq!(state.candidates, vec!["a", "b"]);
+        assert_eq!(state.orig, vec![0, 1]);
         assert!(state.has_prev);
         assert!(!state.has_next);
         assert_eq!(state.cursor, 1);
         assert_eq!(state.preedit, "hello");
         assert!(state.table_visible);
+    }
+
+    #[test]
+    fn annotations_are_stripped_from_real_candidates() {
+        assert_eq!(
+            clean_candidate("亞 [亜の旧字体]").as_deref(),
+            Some("亞")
+        );
+        assert_eq!(clean_candidate(" 蛙 ").as_deref(), Some("蛙"));
+        assert_eq!(clean_candidate("[ひらがな]"), None);
+        assert_eq!(clean_candidate("[全] アルファベット"), None);
+        assert_eq!(clean_candidate("[]"), None);
+    }
+
+    #[test]
+    fn hidden_entries_keep_their_original_index() {
+        let texts = vec![
+            "[ひらがな]".to_string(),
+            "愛".to_string(),
+            "[全] ア".to_string(),
+            "ああ [ひらがな]".to_string(),
+        ];
+        let (shown, orig) = visible_candidates(&texts);
+        assert_eq!(shown, vec!["愛", "ああ"]);
+        assert_eq!(orig, vec![1, 3]);
     }
 
     #[test]
