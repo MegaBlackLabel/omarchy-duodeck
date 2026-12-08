@@ -38,6 +38,43 @@ fn bold_text(k: &Keyboard, body: &str, size: f32, color: u32) -> Div {
         .child(SharedString::from(body.to_string()))
 }
 
+fn square_arrow(k: &Keyboard, size: f32, up: bool, color: u32) -> Div {
+    // Lucide's square-arrow-up/down-exit: a square with the arrow leaving it.
+    let sq = size * 0.72;
+    let arrow_top = if up { -size * 0.10 } else { sq - size * 0.28 };
+    div()
+        .relative()
+        .w(px(size))
+        .h(px(size))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            div()
+                .relative()
+                .w(px(sq))
+                .h(px(sq))
+                .rounded(px(1.5))
+                .border_1()
+                .border_color(rgba(color))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(0.))
+                        .right(px(0.))
+                        .top(px(arrow_top))
+                        .flex()
+                        .justify_center()
+                        .child(bold_text(
+                            k,
+                            if up { "\u{2191}" } else { "\u{2193}" },
+                            sq * 0.75,
+                            color,
+                        )),
+                ),
+        )
+}
+
 fn place(child: Div, x: f32, y: f32) -> Div {
     div().absolute().left(px(x)).top(px(y)).child(child)
 }
@@ -178,12 +215,31 @@ fn layer_icon(k: &Keyboard, layer: Layer, size: f32) -> Div {
             size * 1.3,
             k.theme.accent.to_u32_rgba(),
         ),
-        Layer::Workspace => text(
-            k,
-            "\u{25A6}",
-            size * 1.3,
-            k.theme.accent.to_u32_rgba(),
-        ),
+        Layer::Workspace => div()
+            .relative()
+            .w(px(size))
+            .h(px(size))
+            .rounded(px(3.))
+            .border_1()
+            .border_color(rgba(k.theme.accent.to_u32_rgba()))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(size / 3.0))
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .w(px(1.5))
+                    .bg(rgba(k.theme.accent.to_u32_rgba())),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(size * 2.0 / 3.0))
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .w(px(1.5))
+                    .bg(rgba(k.theme.accent.to_u32_rgba())),
+            ),
     }
 }
 
@@ -304,13 +360,23 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
             .rounded(px(t * 0.28))
             .bg(fill),
     );
-    let chevrons = [
-        ("\u{2227}", cx - t / 2.0, cy - reach / 2.0),
-        ("\u{2228}", cx - t / 2.0, cy + reach / 2.0 - t),
-        ("\u{276E}", cx - reach / 2.0, cy - t / 2.0),
-        ("\u{276F}", cx + reach / 2.0 - t, cy - t / 2.0),
+    let arrows: [(usize, f32, f32, bool, &str); 4] = [
+        (0, cx - t / 2.0, cy - reach / 2.0, true, "\u{2227}"),
+        (1, cx - t / 2.0, cy + reach / 2.0 - t, false, "\u{2228}"),
+        (2, cx - reach / 2.0, cy - t / 2.0, false, "\u{276E}"),
+        (3, cx + reach / 2.0 - t, cy - t / 2.0, false, "\u{276F}"),
     ];
-    for (glyph, x, y) in chevrons {
+    for (index, x, y, up, glyph) in arrows {
+        let content = if workspace && index < 2 {
+            square_arrow(k, t, up, k.theme.text_dim.to_u32_rgba())
+        } else {
+            bold_text(
+                k,
+                glyph,
+                k.config.font_size * 1.15,
+                k.theme.text_dim.to_u32_rgba(),
+            )
+        };
         root = root.child(
             div()
                 .absolute()
@@ -321,12 +387,7 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(bold_text(
-                    k,
-                    glyph,
-                    k.config.font_size * 1.15,
-                    k.theme.text_dim.to_u32_rgba(),
-                )),
+                .child(content),
         );
     }
     let cross = t * 0.62;
@@ -364,7 +425,7 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
         l.dpad,
         reach,
         cx - reach / 2.0,
-        cy + reach / 2.0 + h * 0.015,
+        cy + reach / 2.0 + h * 0.05,
         k.theme.text.to_u32_rgba(),
     ));
 

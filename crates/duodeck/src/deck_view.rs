@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
 use duodeck_core::apps;
-use duodeck_core::deck::{deck_hint, RoundButton, StripItem, Tile};
+use duodeck_core::deck::{deck_hint, DeckView, RoundButton, StripItem, Tile};
 use duodeck_core::status::Tone;
 
 use crate::keyboard::Keyboard;
@@ -214,6 +214,25 @@ pub fn render_deck(k: &Keyboard) -> Div {
         .bg(rgba(k.theme.key_fill.to_u32_rgba()))
         .border_1()
         .border_color(rgba(pad_border));
+    if k.picker.is_none() && deck.view == DeckView::Keys {
+        pad_el = pad_el.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(pad.h * 0.22))
+                .w(px(pad.w))
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(4.))
+                .text_color(rgba(k.theme.text_dim.to_u32_rgba()))
+                .text_size(px(small))
+                .font_family(family.clone())
+                .font_weight(weight)
+                .child("A Enter \u{00B7} B Backspace \u{00B7} X Tab")
+                .child("Y Space \u{00B7} START Esc"),
+        );
+    }
     if k.picker.is_none() {
         pad_el = pad_el.child(
             div()
