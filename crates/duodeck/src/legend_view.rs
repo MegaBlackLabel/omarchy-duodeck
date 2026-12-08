@@ -56,25 +56,35 @@ fn pill(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
 
 /// A circle with its glyph and the printed button letter as a badge on the
 /// top-right corner, exactly as the Pocket draws the faces.
-fn shoulder(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
+fn shoulder(k: &Keyboard, label: &str, icon: Option<&str>, w: f32, h: f32, lit: bool) -> Div {
     let fill = if lit { k.theme.key_toggled } else { k.theme.key_fill };
     let border = if lit { k.theme.accent } else { k.theme.key_border };
-    div()
+    let mut button = div()
         .w(px(w))
         .h(px(h))
         .flex()
         .items_center()
         .justify_center()
+        .gap(px(8.))
         .rounded(px(6.))
         .border_1()
         .border_color(rgba(border.to_u32_rgba()))
         .bg(rgba(fill.to_u32_rgba()))
         .child(text(
             k,
-            body,
+            label,
             k.config.small_font_size,
             k.theme.text.to_u32_rgba(),
-        ))
+        ));
+    if let Some(icon) = icon {
+        button = button.child(text(
+            k,
+            icon,
+            k.config.font_size * 0.95,
+            k.theme.text.to_u32_rgba(),
+        ));
+    }
+    button
 }
 
 fn face(k: &Keyboard, letter: &str, glyph: &str, label: &str, d: f32) -> Div {
@@ -232,10 +242,10 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     // Shoulders along the top: L1 L2 ... R2 R1.
     let pw = w * 0.13;
     let ph = h * 0.062;
-    root = root.child(place(shoulder(k, "L1", pw, ph, window || workspace), w * 0.03, h * 0.03));
-    root = root.child(place(shoulder(k, "L2  \u{2212}", pw, ph, false), w * 0.17, h * 0.03));
-    root = root.child(place(shoulder(k, "R2  +", pw, ph, false), w * 0.70, h * 0.03));
-    root = root.child(place(shoulder(k, "R1", pw, ph, move_layer || workspace), w * 0.84, h * 0.03));
+    root = root.child(place(shoulder(k, "L1", None, pw, ph, window || workspace), w * 0.03, h * 0.03));
+    root = root.child(place(shoulder(k, "L2", Some("\u{2212}"), pw, ph, false), w * 0.17, h * 0.03));
+    root = root.child(place(shoulder(k, "R2", Some("+"), pw, ph, false), w * 0.70, h * 0.03));
+    root = root.child(place(shoulder(k, "R1", None, pw, ph, move_layer || workspace), w * 0.84, h * 0.03));
 
     if !l.l2.is_empty() {
         root = root.child(centered(
