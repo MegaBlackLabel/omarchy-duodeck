@@ -18,6 +18,10 @@ fn text(k: &Keyboard, body: &str, size: f32, color: u32) -> Div {
         .child(SharedString::from(body.to_string()))
 }
 
+fn place(child: Div, x: f32, y: f32) -> Div {
+    div().absolute().left(px(x)).top(px(y)).child(child)
+}
+
 fn pill(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
     let fill = if lit { k.theme.key_toggled } else { k.theme.key_fill };
     let border = if lit { k.theme.accent } else { k.theme.key_border };
@@ -27,7 +31,7 @@ fn pill(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(k.config.corner_radius))
+        .rounded(px(h / 2.0))
         .border_1()
         .border_color(rgba(border.to_u32_rgba()))
         .bg(rgba(fill.to_u32_rgba()))
@@ -39,31 +43,57 @@ fn pill(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
         ))
 }
 
-fn face(k: &Keyboard, letter: &str, label: &str, d: f32) -> Div {
+/// A circle with its glyph and the printed button letter as a badge on the
+/// top-right corner, exactly as the Pocket draws the faces.
+fn face(k: &Keyboard, letter: &str, glyph: &str, label: &str, d: f32) -> Div {
+    let badge = d * 0.34;
     let mut column = div()
-        .w(px(d * 1.6))
+        .w(px(d + badge * 0.5))
         .flex()
         .flex_col()
         .items_center()
         .gap(px(4.));
-    column = column.child(
-        div()
-            .w(px(d))
-            .h(px(d))
-            .flex()
-            .items_center()
-            .justify_center()
-            .rounded(px(d / 2.0))
-            .border_1()
-            .border_color(rgba(k.theme.key_border.to_u32_rgba()))
-            .bg(rgba(k.theme.key_fill.to_u32_rgba()))
-            .child(text(
-                k,
-                letter,
-                k.config.small_font_size,
-                k.theme.text_dim.to_u32_rgba(),
-            )),
-    );
+
+    let circle = div()
+        .relative()
+        .w(px(d))
+        .h(px(d))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(d / 2.0))
+        .border_1()
+        .border_color(rgba(k.theme.key_border.to_u32_rgba()))
+        .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+        .child(text(
+            k,
+            glyph,
+            k.config.font_size * 1.1,
+            k.theme.text.to_u32_rgba(),
+        ))
+        .child(
+            div()
+                .absolute()
+                .right(px(-badge * 0.35))
+                .top(px(-badge * 0.35))
+                .w(px(badge))
+                .h(px(badge))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(badge / 2.0))
+                .border_1()
+                .border_color(rgba(k.theme.key_border.to_u32_rgba()))
+                .bg(rgba(k.theme.panel_bg.to_u32_rgba()))
+                .child(text(
+                    k,
+                    letter,
+                    k.config.small_font_size * 0.8,
+                    k.theme.text_dim.to_u32_rgba(),
+                )),
+        );
+
+    column = column.child(circle);
     if !label.is_empty() {
         column = column.child(text(
             k,
@@ -75,8 +105,44 @@ fn face(k: &Keyboard, letter: &str, label: &str, d: f32) -> Div {
     column
 }
 
-fn place(child: Div, x: f32, y: f32) -> Div {
-    div().absolute().left(px(x)).top(px(y)).child(child)
+fn layer_icon(k: &Keyboard, layer: Layer, size: f32) -> Div {
+    match layer {
+        Layer::Window => div()
+            .w(px(size))
+            .h(px(size))
+            .border_2()
+            .border_color(rgba(k.theme.accent.to_u32_rgba())),
+        Layer::Move => text(
+            k,
+            "\u{2725}",
+            size * 1.3,
+            k.theme.accent.to_u32_rgba(),
+        ),
+        Layer::Workspace => text(
+            k,
+            "\u{25A6}",
+            size * 1.3,
+            k.theme.accent.to_u32_rgba(),
+        ),
+    }
+}
+
+fn glyph_for(label: &str) -> &'static str {
+    match label {
+        "Full" => "\u{26F6}",
+        "Split" => "\u{25A4}",
+        "Menu" => "\u{2630}",
+        "Close" => "\u{2715}",
+        "Max" => "\u{25A1}",
+        "Flip" => "\u{21CB}",
+        "New" => "+",
+        "Reopen" => "\u{21BA}",
+        "Scroll" => "\u{2261}",
+        "Keys" => "\u{2328}",
+        "Wallpaper" => "\u{25A3}",
+        "Bar" => "\u{25AC}",
+        _ => "",
+    }
 }
 
 pub fn render(k: &Keyboard, layer: Layer) -> Div {
@@ -95,12 +161,22 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
         .h(px(h))
         .bg(rgba(k.theme.panel_bg.to_u32_rgba()));
 
-    // Title in the middle.
+    // The layer's icon over its title, in the middle.
     root = root.child(
         div()
             .absolute()
             .left(px(0.))
-            .top(px(h * 0.36))
+            .top(px(h * 0.30))
+            .w(px(w))
+            .flex()
+            .justify_center()
+            .child(layer_icon(k, layer, w * 0.045)),
+    );
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(0.))
+            .top(px(h * 0.38))
             .w(px(w))
             .flex()
             .justify_center()
@@ -115,126 +191,138 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     // Shoulders along the top: L1 L2 ... R2 R1.
     let pw = w * 0.10;
     let ph = h * 0.055;
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(w * 0.05))
-            .top(px(h * 0.03))
-            .child(pill(k, "L1", pw, ph, window || workspace)),
-    );
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(w * 0.17))
-            .top(px(h * 0.03))
-            .child(pill(k, "L2", pw, ph, false)),
-    );
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(w * 0.73))
-            .top(px(h * 0.03))
-            .child(pill(k, "R2", pw, ph, false)),
-    );
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(w * 0.85))
-            .top(px(h * 0.03))
-            .child(pill(k, "R1", pw, ph, move_layer || workspace)),
-    );
+    root = root.child(place(pill(k, "L1", pw, ph, window || workspace), w * 0.05, h * 0.03));
+    root = root.child(place(pill(k, "L2  \u{2212}", pw, ph, false), w * 0.17, h * 0.03));
+    root = root.child(place(pill(k, "R2  +", pw, ph, false), w * 0.73, h * 0.03));
+    root = root.child(place(pill(k, "R1", pw, ph, move_layer || workspace), w * 0.85, h * 0.03));
 
-    // Trigger labels under the shoulders.
     if !l.l2.is_empty() {
         root = root.child(place(
-            text(
-                k,
-                l.l2,
-                k.config.small_font_size,
-                k.theme.text_dim.to_u32_rgba(),
-            ),
+            text(k, l.l2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
             w * 0.05,
             h * 0.10,
         ));
     }
     if !l.r2.is_empty() {
         root = root.child(place(
-            text(
-                k,
-                l.r2,
-                k.config.small_font_size,
-                k.theme.text_dim.to_u32_rgba(),
-            ),
+            text(k, l.r2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
             w * 0.73,
             h * 0.10,
         ));
     }
 
-    // D-pad cross on the left, with its layer verb below.
-    let cx = w * 0.26;
-    let cy = h * 0.44;
-    let aw = w * 0.05;
-    let ah = h * 0.07;
-    let arms = [
-        ("\u{2191}", cx - aw / 2.0, cy - ah * 1.5),
-        ("\u{2193}", cx - aw / 2.0, cy + ah * 0.5),
-        ("\u{2190}", cx - aw * 1.5, cy - ah / 2.0),
-        ("\u{2192}", cx + aw * 0.5, cy - ah / 2.0),
+    // The D-pad as one plus-shaped block with chevrons and a crosshair.
+    let cx = w * 0.25;
+    let cy = h * 0.45;
+    let arm = w * 0.045;
+    let len = h * 0.16;
+    let fill = rgba(k.theme.key_fill.to_u32_rgba());
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(cx - arm / 2.0))
+            .top(px(cy - len / 2.0))
+            .w(px(arm))
+            .h(px(len))
+            .rounded(px(arm * 0.35))
+            .bg(fill),
+    );
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(cx - len / 2.0))
+            .top(px(cy - arm / 2.0))
+            .w(px(len))
+            .h(px(arm))
+            .rounded(px(arm * 0.35))
+            .bg(fill),
+    );
+    let chevrons = [
+        ("^", cx - arm * 0.5, cy - len * 0.62),
+        ("v", cx - arm * 0.5, cy + len * 0.38),
+        ("<", cx - len * 0.62, cy - arm * 0.7),
+        (">", cx + len * 0.38, cy - arm * 0.7),
     ];
-    for (glyph, x, y) in arms {
+    for (glyph, x, y) in chevrons {
         root = root.child(place(
-            div()
-                .w(px(aw))
-                .h(px(ah))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(k.config.corner_radius))
-                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
-                .child(text(
-                    k,
-                    glyph,
-                    k.config.font_size,
-                    k.theme.text.to_u32_rgba(),
-                )),
+            text(k, glyph, k.config.font_size, k.theme.text_dim.to_u32_rgba()),
             x,
             y,
         ));
     }
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(cx - arm * 0.5))
+            .top(px(cy - arm * 0.5))
+            .child(text(
+                k,
+                "\u{2723}",
+                k.config.font_size,
+                k.theme.text.to_u32_rgba(),
+            )),
+    );
     root = root.child(place(
-        text(
-            k,
-            l.dpad,
-            k.config.small_font_size,
-            k.theme.text.to_u32_rgba(),
-        ),
-        cx - w * 0.06,
-        cy + ah * 1.9,
+        text(k, l.dpad, k.config.small_font_size, k.theme.text.to_u32_rgba()),
+        cx - w * 0.04,
+        cy + len * 0.55,
     ));
 
-    // Face buttons in Nintendo order: X top, Y left, A right, B bottom.
-    let d = w * 0.10;
+    // The left stick below it, dimmed as the Pocket draws it.
+    let stick = w * 0.10;
+    root = root.child(place(
+        div()
+            .w(px(stick))
+            .h(px(stick))
+            .rounded(px(stick / 2.0))
+            .bg(rgba(k.theme.key_fill.to_u32_rgba())),
+        cx - stick / 2.0,
+        cy + len * 0.75,
+    ));
+
+    // Faces in Nintendo order: X top, Y left, A right, B bottom.
+    let d = w * 0.095;
     let fx = w * 0.69;
-    let fy = h * 0.40;
+    let fy = h * 0.43;
     let faces = [
-        (l.faces[0], fx, fy - h * 0.14),
+        (l.faces[0], fx, fy - h * 0.15),
         (l.faces[1], fx - w * 0.10, fy),
         (l.faces[2], fx + w * 0.10, fy),
-        (l.faces[3], fx, fy + h * 0.14),
+        (l.faces[3], fx, fy + h * 0.15),
     ];
     for ((letter, label), x, y) in faces {
-        root = root.child(place(face(k, letter, label, d), x, y));
+        root = root.child(place(
+            face(k, letter, glyph_for(label), label, d),
+            x - d / 2.0,
+            y - d / 2.0,
+        ));
     }
 
-    // START / SELECT rows under the faces.
+    // START / SELECT as stadium pills with their icons.
     if !l.start.is_empty() {
-        root = root.child(div().absolute().left(px(w * 0.62)).top(px(h * 0.80)).child(
-            pill(k, &format!("START   {}", l.start), w * 0.32, h * 0.06, false),
+        root = root.child(place(
+            pill(
+                k,
+                &format!("START   {}   {}", glyph_for(l.start), l.start),
+                w * 0.30,
+                h * 0.06,
+                false,
+            ),
+            w * 0.63,
+            h * 0.79,
         ));
     }
     if !l.select.is_empty() {
-        root = root.child(div().absolute().left(px(w * 0.62)).top(px(h * 0.88)).child(
-            pill(k, &format!("SELECT  {}", l.select), w * 0.32, h * 0.06, false),
+        root = root.child(place(
+            pill(
+                k,
+                &format!("SELECT  {}  {}", glyph_for(l.select), l.select),
+                w * 0.30,
+                h * 0.06,
+                false,
+            ),
+            w * 0.63,
+            h * 0.87,
         ));
     }
 
