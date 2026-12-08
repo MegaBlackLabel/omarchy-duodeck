@@ -39,11 +39,10 @@ fn bold_text(k: &Keyboard, body: &str, size: f32, color: u32) -> Div {
 }
 
 fn square_arrow(k: &Keyboard, size: f32, up: bool, color: u32) -> Div {
-    // Lucide's square-arrow-up/down-exit: a square with the arrow leaving it.
-    let sq = size * 0.72;
-    let arrow_top = if up { -size * 0.10 } else { sq - size * 0.28 };
+    // Lucide's square-arrow-up/down-exit, kept inside the D-pad arm: a square
+    // with the arrow inside it.
+    let sq = size * 0.78;
     div()
-        .relative()
         .w(px(size))
         .h(px(size))
         .flex()
@@ -51,27 +50,20 @@ fn square_arrow(k: &Keyboard, size: f32, up: bool, color: u32) -> Div {
         .justify_center()
         .child(
             div()
-                .relative()
                 .w(px(sq))
                 .h(px(sq))
+                .flex()
+                .items_center()
+                .justify_center()
                 .rounded(px(1.5))
                 .border_1()
                 .border_color(rgba(color))
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(0.))
-                        .right(px(0.))
-                        .top(px(arrow_top))
-                        .flex()
-                        .justify_center()
-                        .child(bold_text(
-                            k,
-                            if up { "\u{2191}" } else { "\u{2193}" },
-                            sq * 0.75,
-                            color,
-                        )),
-                ),
+                .child(bold_text(
+                    k,
+                    if up { "\u{2191}" } else { "\u{2193}" },
+                    sq * 0.62,
+                    color,
+                )),
         )
 }
 
@@ -368,7 +360,7 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     ];
     for (index, x, y, up, glyph) in arrows {
         let content = if workspace && index < 2 {
-            square_arrow(k, t, up, k.theme.text_dim.to_u32_rgba())
+            square_arrow(k, t * 0.82, up, k.theme.text_dim.to_u32_rgba())
         } else {
             bold_text(
                 k,
