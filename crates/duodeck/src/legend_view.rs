@@ -74,16 +74,14 @@ fn face(k: &Keyboard, letter: &str, glyph: &str, label: &str, d: f32) -> Div {
         .child(
             div()
                 .absolute()
-                .right(px(-badge * 0.35))
-                .top(px(-badge * 0.35))
+                .right(px(-badge * 0.5))
+                .top(px(-badge * 0.5))
                 .w(px(badge))
                 .h(px(badge))
                 .flex()
                 .items_center()
                 .justify_center()
                 .rounded(px(badge / 2.0))
-                .border_1()
-                .border_color(rgba(k.theme.key_border.to_u32_rgba()))
                 .bg(rgba(k.theme.panel_bg.to_u32_rgba()))
                 .child(text(
                     k,
@@ -211,61 +209,79 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
         ));
     }
 
-    // The D-pad as one plus-shaped block with chevrons and a crosshair.
+    // The D-pad as one plus-shaped block with a chevron centred in each arm
+    // and the crosshair in the middle.
     let cx = w * 0.25;
     let cy = h * 0.45;
-    let arm = w * 0.045;
-    let len = h * 0.16;
+    let t = w * 0.055;
+    let reach = h * 0.20;
     let fill = rgba(k.theme.key_fill.to_u32_rgba());
     root = root.child(
         div()
             .absolute()
-            .left(px(cx - arm / 2.0))
-            .top(px(cy - len / 2.0))
-            .w(px(arm))
-            .h(px(len))
-            .rounded(px(arm * 0.35))
+            .left(px(cx - t / 2.0))
+            .top(px(cy - reach / 2.0))
+            .w(px(t))
+            .h(px(reach))
+            .rounded(px(t * 0.28))
             .bg(fill),
     );
     root = root.child(
         div()
             .absolute()
-            .left(px(cx - len / 2.0))
-            .top(px(cy - arm / 2.0))
-            .w(px(len))
-            .h(px(arm))
-            .rounded(px(arm * 0.35))
+            .left(px(cx - reach / 2.0))
+            .top(px(cy - t / 2.0))
+            .w(px(reach))
+            .h(px(t))
+            .rounded(px(t * 0.28))
             .bg(fill),
     );
     let chevrons = [
-        ("^", cx - arm * 0.5, cy - len * 0.62),
-        ("v", cx - arm * 0.5, cy + len * 0.38),
-        ("<", cx - len * 0.62, cy - arm * 0.7),
-        (">", cx + len * 0.38, cy - arm * 0.7),
+        ("^", cx - t / 2.0, cy - reach / 2.0),
+        ("v", cx - t / 2.0, cy + reach / 2.0 - t),
+        ("<", cx - reach / 2.0, cy - t / 2.0),
+        (">", cx + reach / 2.0 - t, cy - t / 2.0),
     ];
     for (glyph, x, y) in chevrons {
-        root = root.child(place(
-            text(k, glyph, k.config.font_size, k.theme.text_dim.to_u32_rgba()),
-            x,
-            y,
-        ));
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(t))
+                .h(px(t))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(text(
+                    k,
+                    glyph,
+                    k.config.font_size,
+                    k.theme.text_dim.to_u32_rgba(),
+                )),
+        );
     }
     root = root.child(
         div()
             .absolute()
-            .left(px(cx - arm * 0.5))
-            .top(px(cy - arm * 0.5))
+            .left(px(cx - t / 2.0))
+            .top(px(cy - t / 2.0))
+            .w(px(t))
+            .h(px(t))
+            .flex()
+            .items_center()
+            .justify_center()
             .child(text(
                 k,
                 "\u{2723}",
-                k.config.font_size,
+                k.config.font_size * 0.9,
                 k.theme.text.to_u32_rgba(),
             )),
     );
     root = root.child(place(
         text(k, l.dpad, k.config.small_font_size, k.theme.text.to_u32_rgba()),
         cx - w * 0.04,
-        cy + len * 0.55,
+        cy + reach / 2.0 + h * 0.015,
     ));
 
     // The left stick below it, dimmed as the Pocket draws it.
@@ -277,12 +293,12 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
             .rounded(px(stick / 2.0))
             .bg(rgba(k.theme.key_fill.to_u32_rgba())),
         cx - stick / 2.0,
-        cy + len * 0.75,
+        cy + reach / 2.0 + h * 0.09,
     ));
 
     // Faces in Nintendo order: X top, Y left, A right, B bottom.
     let d = w * 0.095;
-    let fx = w * 0.69;
+    let fx = w * 0.75;
     let fy = h * 0.43;
     let faces = [
         (l.faces[0], fx, fy - h * 0.15),

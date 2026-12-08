@@ -351,4 +351,4 @@ Not done; no packages installed.
 - 保持中は Deck 全面に Omarchy Pocket 風の legend を描く（`crates/duodeck/src/legend_view.rs`、モデルは `duodeck-core/src/legend.rs`）。L1=Window（Focus/Full/Split/Menu/Close/Shrink/Grow/Scroll/Keys）、R1=Move（Swap/Max/Flip/New/Reopen/Wallpaper/Bar）、両方=Workspace。
 - 検証: `echo window > /run/user/1000/duopad.layer` で Deck に legend が出るのを grim（DP-1）で確認。`plain` で元の Deck に戻る。
 - 見た目は Pocket の legend に合わせた: 十字は土台＋シェブロン＋中央クロスヘア、左スティックの円、タイトル上の層アイコン、フェイスは円内アイコン＋右上に ABXY バッジ、START/SELECT はスタジアム型にアイコン付き。
-- デプロイ sha256 `2e2cde3a388f8989e52b4cbf8650e9739740ec28ec9d876722d6bcf6182b58cd`。core 158 tests pass。
+- 十字は土台の腕の中央にシェブロン、中心にクロスヘアを置き直し、フェイスは右へ移動、ABXY の丸は塗りつぶして下の円の線が見えないようにした。デプロイ sha256 `c97727715ad8da06e02ee7167d0953ec37e0de89c72b31a69c233f43804626fc`。core 158 tests pass。
