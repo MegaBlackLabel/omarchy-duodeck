@@ -6,6 +6,7 @@ mod deck_input;
 mod deck_view;
 mod hypr;
 mod keyboard;
+mod legend_view;
 mod pad;
 mod pad_view;
 mod render;

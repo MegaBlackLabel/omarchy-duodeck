@@ -14,5 +14,6 @@ pub mod visibility;
 
 pub mod bar;
 pub mod hypr;
+pub mod legend;
 pub mod candidates;
 pub mod apps;

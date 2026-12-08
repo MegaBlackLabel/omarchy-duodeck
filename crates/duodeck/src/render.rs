@@ -222,7 +222,11 @@ impl Render for crate::keyboard::Keyboard {
             .bg(rgba(self.theme.panel_bg.to_u32_rgba()));
 
         if self.full {
-            return with_mouse(root.child(crate::deck_view::render_deck(self)), cx);
+            let mut deck = crate::deck_view::render_deck(self);
+            if let Some(layer) = self.legend {
+                deck = deck.child(crate::legend_view::render(self, layer));
+            }
+            return with_mouse(root.child(deck), cx);
         }
 
         if self.mode == crate::keyboard::Mode::Pad {

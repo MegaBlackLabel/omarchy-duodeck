@@ -3,7 +3,7 @@
 ## できていること / What works (built and unit-tested on the dev box)
 | Part | State |
 |---|---|
-| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **154 unit tests pass** (3 parse `hyprctl monitors -j`; one checks that the gaps between mirrored bar icons are tappable). |
+| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **158 unit tests pass** (3 parse `hyprctl monitors -j`; one checks that the gaps between mirrored bar icons are tappable). |
 | `duodeck-vk` | `zwp_virtual_keyboard_v1` on its own Wayland connection/thread; US keymap via xkbcommon; non-US chars (¥ £ •) via a temporary one-key keymap (wvkbd style). Compiles; `examples/type_hello`. |
 | `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 4 unit tests pass. |
 | `duodeck` (app) | GPUI layer-shell window (namespace `duodeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
@@ -344,3 +344,10 @@ Not done; no packages installed.
 - **ミラーアイコンの当たり判定に描画用の Rect をそのまま使わない。** `icon_gap`（800px で 3.92 logical px）が死に領域になり、指のタップが `StripEmpty` で捨てられる。描画は `bar_icons` のまま、判定は `bar_hits`（左右に gap/2 ずつ広げて隣と接する）を使う。
 - **`zwlr_virtual_pointer` のボタンをモーションなしで送らない。** デッキのタッチがシートのフォーカスをデッキ面へ移すため、そのままのボタンはカーソル下のパネルではなくデッキへ届く（パネルは閉じもせず反応もしない）。押下の直前にゼロ移動の `motion` + `frame` を送って再ヒットテストさせてからボタンを送る（`duodeck-vk/src/pointer.rs`）。
 - **上画面 (DSI-1) のタッチ座標が表示と一致していると仮定しない。** Hyprland 0.57.2 はタッチを出力 transform なしでモニタに写すため、`himax-touchscreen` に `transform = 1`（libinput 行列 `(x, y) → (1 - y, x)`）が必要。無いとスライダーを押してもカード外と判定され、パネルが閉じるだけになる（omarchy-duolinux `1483a1d`）。
+
+## ゲームパッドの L1/R1 legend (2026-12-08 JST)
+
+- `duopad`（別プロジェクトの daemon）が L1/R1/L1+R1 の層を `/run/user/1000/duopad.layer` に書く。duodeck は 50ms ごとにそれを読み、`legend` 状態を更新する。
+- 保持中は Deck 全面に Omarchy Pocket 風の legend を描く（`crates/duodeck/src/legend_view.rs`、モデルは `duodeck-core/src/legend.rs`）。L1=Window（Focus/Full/Split/Menu/Close/Shrink/Grow/Scroll/Keys）、R1=Move（Swap/Max/Flip/New/Reopen/Wallpaper/Bar）、両方=Workspace。
+- 検証: `echo window > /run/user/1000/duopad.layer` で Deck に legend が出るのを grim（DP-1）で確認。`plain` で元の Deck に戻る。
+- デプロイ sha256 `ea28731e345938839d565085e8c343d2c19efe3e2e403858e523e1e2ffc381f4`。core 158 tests pass。

@@ -69,6 +69,8 @@ pub struct Keyboard {
     pub full: bool,
     pub height: f32,
     pub deck: Option<DeckLayout>,
+    /// Gamepad chord layer held (L1 / R1 / both), mirrored from duopad.
+    pub legend: Option<duodeck_core::legend::Layer>,
     /// Label currently drawn on the Pad view's workspace-layout button.
     deck_tile_label: Option<String>,
     /// Bar widget ids mirrored into the strip's right end.
@@ -169,6 +171,7 @@ impl Keyboard {
             full,
             height: 0.0,
             deck: None,
+            legend: None,
             deck_tile_label: None,
             bar: Vec::new(),
             apps,
@@ -225,6 +228,27 @@ impl Keyboard {
         if k.config.keep_cursor_visible {
             crate::hypr::spawn_cursor_keeper();
         }
+
+        // The gamepad chord legend: duopad writes the held shoulder layer to
+        // a runtime file; mirror it onto the deck's screen while it is held.
+        let legend_path = std::env::var("XDG_RUNTIME_DIR")
+            .map(|dir| format!("{dir}/duopad.layer"))
+            .unwrap_or_else(|_| "/tmp/duopad.layer".to_string());
+        let legend_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(50))
+                .await;
+            let now = std::fs::read_to_string(&legend_path)
+                .ok()
+                .and_then(|text| duodeck_core::legend::parse(&text));
+            let _ = this.update(cx, |this, cx| {
+                if this.legend != now {
+                    this.legend = now;
+                    cx.notify();
+                }
+            });
+        });
+        k._tasks.push(legend_task);
 
         // Theme hot reload: Omarchy rewrites the active theme's colors.toml /
         // shell.toml when the theme or its alphas change. Poll the two small
