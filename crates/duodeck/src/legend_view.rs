@@ -29,6 +29,15 @@ fn centered(k: &Keyboard, body: &str, width: f32, x: f32, y: f32, color: u32) ->
         .child(text(k, body, k.config.small_font_size, color))
 }
 
+fn bold_text(k: &Keyboard, body: &str, size: f32, color: u32) -> Div {
+    div()
+        .text_size(px(size))
+        .text_color(rgba(color))
+        .font_family(SharedString::from(k.config.font_family.clone()))
+        .font_weight(FontWeight(700.))
+        .child(SharedString::from(body.to_string()))
+}
+
 fn place(child: Div, x: f32, y: f32) -> Div {
     div().absolute().left(px(x)).top(px(y)).child(child)
 }
@@ -296,10 +305,10 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
             .bg(fill),
     );
     let chevrons = [
-        ("^", cx - t / 2.0, cy - reach / 2.0),
-        ("v", cx - t / 2.0, cy + reach / 2.0 - t),
-        ("<", cx - reach / 2.0, cy - t / 2.0),
-        (">", cx + reach / 2.0 - t, cy - t / 2.0),
+        ("\u{2227}", cx - t / 2.0, cy - reach / 2.0),
+        ("\u{2228}", cx - t / 2.0, cy + reach / 2.0 - t),
+        ("\u{276E}", cx - reach / 2.0, cy - t / 2.0),
+        ("\u{276F}", cx + reach / 2.0 - t, cy - t / 2.0),
     ];
     for (glyph, x, y) in chevrons {
         root = root.child(
@@ -312,30 +321,43 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
                 .flex()
                 .items_center()
                 .justify_center()
-                .child(text(
+                .child(bold_text(
                     k,
                     glyph,
-                    k.config.font_size,
+                    k.config.font_size * 1.15,
                     k.theme.text_dim.to_u32_rgba(),
                 )),
         );
     }
+    let cross = t * 0.62;
+    let stroke = 3.0;
+    let ink = rgba(k.theme.text.to_u32_rgba());
     root = root.child(
         div()
             .absolute()
-            .left(px(cx - t / 2.0))
-            .top(px(cy - t / 2.0))
-            .w(px(t))
-            .h(px(t))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(text(
-                k,
-                "\u{2723}",
-                k.config.font_size * 0.9,
-                k.theme.text.to_u32_rgba(),
-            )),
+            .left(px(cx - cross / 2.0))
+            .top(px(cy - cross / 2.0))
+            .w(px(cross))
+            .h(px(cross))
+            .relative()
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .right(px(0.))
+                    .top(px(cross / 2.0 - stroke / 2.0))
+                    .h(px(stroke))
+                    .bg(ink),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .top(px(0.))
+                    .bottom(px(0.))
+                    .left(px(cross / 2.0 - stroke / 2.0))
+                    .w(px(stroke))
+                    .bg(ink),
+            ),
     );
     root = root.child(centered(
         k,
