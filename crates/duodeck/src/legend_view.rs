@@ -45,6 +45,27 @@ fn pill(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
 
 /// A circle with its glyph and the printed button letter as a badge on the
 /// top-right corner, exactly as the Pocket draws the faces.
+fn shoulder(k: &Keyboard, body: &str, w: f32, h: f32, lit: bool) -> Div {
+    let fill = if lit { k.theme.key_toggled } else { k.theme.key_fill };
+    let border = if lit { k.theme.accent } else { k.theme.key_border };
+    div()
+        .w(px(w))
+        .h(px(h))
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(rgba(border.to_u32_rgba()))
+        .bg(rgba(fill.to_u32_rgba()))
+        .child(text(
+            k,
+            body,
+            k.config.small_font_size,
+            k.theme.text.to_u32_rgba(),
+        ))
+}
+
 fn face(k: &Keyboard, letter: &str, glyph: &str, label: &str, d: f32) -> Div {
     let badge = d * 0.34;
     let mut column = div()
@@ -187,34 +208,34 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     );
 
     // Shoulders along the top: L1 L2 ... R2 R1.
-    let pw = w * 0.10;
-    let ph = h * 0.055;
-    root = root.child(place(pill(k, "L1", pw, ph, window || workspace), w * 0.05, h * 0.03));
-    root = root.child(place(pill(k, "L2  \u{2212}", pw, ph, false), w * 0.17, h * 0.03));
-    root = root.child(place(pill(k, "R2  +", pw, ph, false), w * 0.73, h * 0.03));
-    root = root.child(place(pill(k, "R1", pw, ph, move_layer || workspace), w * 0.85, h * 0.03));
+    let pw = w * 0.13;
+    let ph = h * 0.062;
+    root = root.child(place(shoulder(k, "L1", pw, ph, window || workspace), w * 0.03, h * 0.03));
+    root = root.child(place(shoulder(k, "L2  \u{2212}", pw, ph, false), w * 0.17, h * 0.03));
+    root = root.child(place(shoulder(k, "R2  +", pw, ph, false), w * 0.70, h * 0.03));
+    root = root.child(place(shoulder(k, "R1", pw, ph, move_layer || workspace), w * 0.84, h * 0.03));
 
     if !l.l2.is_empty() {
         root = root.child(place(
             text(k, l.l2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
-            w * 0.05,
-            h * 0.10,
+            w * 0.17,
+            h * 0.105,
         ));
     }
     if !l.r2.is_empty() {
         root = root.child(place(
             text(k, l.r2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
-            w * 0.73,
-            h * 0.10,
+            w * 0.70,
+            h * 0.105,
         ));
     }
 
     // The D-pad as one plus-shaped block with a chevron centred in each arm
     // and the crosshair in the middle.
-    let cx = w * 0.25;
-    let cy = h * 0.45;
-    let t = w * 0.055;
-    let reach = h * 0.20;
+    let cx = w * 0.21;
+    let cy = h * 0.46;
+    let t = w * 0.075;
+    let reach = h * 0.34;
     let fill = rgba(k.theme.key_fill.to_u32_rgba());
     root = root.child(
         div()
@@ -285,7 +306,7 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     ));
 
     // The left stick below it, dimmed as the Pocket draws it.
-    let stick = w * 0.10;
+    let stick = w * 0.13;
     root = root.child(place(
         div()
             .w(px(stick))
@@ -293,12 +314,12 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
             .rounded(px(stick / 2.0))
             .bg(rgba(k.theme.key_fill.to_u32_rgba())),
         cx - stick / 2.0,
-        cy + reach / 2.0 + h * 0.09,
+        cy + reach / 2.0 + h * 0.10,
     ));
 
     // Faces in Nintendo order: X top, Y left, A right, B bottom.
-    let d = w * 0.095;
-    let fx = w * 0.75;
+    let d = w * 0.10;
+    let fx = w * 0.78;
     let fy = h * 0.43;
     let faces = [
         (l.faces[0], fx, fy - h * 0.15),
