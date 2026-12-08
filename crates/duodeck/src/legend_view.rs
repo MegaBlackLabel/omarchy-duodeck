@@ -18,6 +18,17 @@ fn text(k: &Keyboard, body: &str, size: f32, color: u32) -> Div {
         .child(SharedString::from(body.to_string()))
 }
 
+fn centered(k: &Keyboard, body: &str, width: f32, x: f32, y: f32, color: u32) -> Div {
+    div()
+        .absolute()
+        .left(px(x))
+        .top(px(y))
+        .w(px(width))
+        .flex()
+        .justify_center()
+        .child(text(k, body, k.config.small_font_size, color))
+}
+
 fn place(child: Div, x: f32, y: f32) -> Div {
     div().absolute().left(px(x)).top(px(y)).child(child)
 }
@@ -127,10 +138,21 @@ fn face(k: &Keyboard, letter: &str, glyph: &str, label: &str, d: f32) -> Div {
 fn layer_icon(k: &Keyboard, layer: Layer, size: f32) -> Div {
     match layer {
         Layer::Window => div()
+            .relative()
             .w(px(size))
             .h(px(size))
-            .border_2()
-            .border_color(rgba(k.theme.accent.to_u32_rgba())),
+            .rounded(px(3.))
+            .border_1()
+            .border_color(rgba(k.theme.accent.to_u32_rgba()))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .right(px(0.))
+                    .top(px(size * 0.32))
+                    .h(px(1.5))
+                    .bg(rgba(k.theme.accent.to_u32_rgba())),
+            ),
         Layer::Move => text(
             k,
             "\u{2725}",
@@ -216,24 +238,30 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
     root = root.child(place(shoulder(k, "R1", pw, ph, move_layer || workspace), w * 0.84, h * 0.03));
 
     if !l.l2.is_empty() {
-        root = root.child(place(
-            text(k, l.l2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
+        root = root.child(centered(
+            k,
+            l.l2,
+            pw,
             w * 0.17,
             h * 0.105,
+            k.theme.text_dim.to_u32_rgba(),
         ));
     }
     if !l.r2.is_empty() {
-        root = root.child(place(
-            text(k, l.r2, k.config.small_font_size, k.theme.text_dim.to_u32_rgba()),
+        root = root.child(centered(
+            k,
+            l.r2,
+            pw,
             w * 0.70,
             h * 0.105,
+            k.theme.text_dim.to_u32_rgba(),
         ));
     }
 
     // The D-pad as one plus-shaped block with a chevron centred in each arm
     // and the crosshair in the middle.
     let cx = w * 0.21;
-    let cy = h * 0.46;
+    let cy = h * 0.40;
     let t = w * 0.075;
     let reach = h * 0.34;
     let fill = rgba(k.theme.key_fill.to_u32_rgba());
@@ -299,10 +327,13 @@ pub fn render(k: &Keyboard, layer: Layer) -> Div {
                 k.theme.text.to_u32_rgba(),
             )),
     );
-    root = root.child(place(
-        text(k, l.dpad, k.config.small_font_size, k.theme.text.to_u32_rgba()),
-        cx - w * 0.04,
+    root = root.child(centered(
+        k,
+        l.dpad,
+        reach,
+        cx - reach / 2.0,
         cy + reach / 2.0 + h * 0.015,
+        k.theme.text.to_u32_rgba(),
     ));
 
     // The left stick below it, dimmed as the Pocket draws it.
