@@ -163,17 +163,27 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 .justify_center()
                 .text_color(rgba(color))
                 .child(
+                    // Fixed-height centered box: glyphs from different
+                    // icon fonts sit at different offsets inside their
+                    // line box, so raw text lines drift off-center.
                     div()
-                        .text_size(px(size))
-                        .line_height(px(size * 1.15))
-                        .child(icon.glyph),
+                        .h(px(size * 1.15))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .text_size(px(size))
+                                .line_height(px(size))
+                                .child(icon.glyph),
+                        ),
                 );
             if let Some(sub) = icon.sub {
                 let sub_px = k.small_font_px() * 0.8;
                 col = col.child(
                     div()
                         .text_size(px(sub_px))
-                        .line_height(px(sub_px * 1.1))
+                        .line_height(px(sub_px))
                         .child(sub),
                 );
             }
@@ -279,7 +289,20 @@ pub fn render_deck(k: &Keyboard) -> Div {
             .text_size(px(k.font_px() * 1.25))
             .font_family(family.clone())
             .font_weight(weight)
-            .child(btn.label());
+            .child(
+                div()
+                    .w(px(rect.w))
+                    .h(px(rect.h))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(k.font_px() * 1.25))
+                            .line_height(px(k.font_px() * 1.25))
+                            .child(btn.label()),
+                    ),
+            );
         root = root.child(el);
     }
 

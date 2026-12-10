@@ -222,10 +222,14 @@ impl Render for crate::keyboard::Keyboard {
             .bg(rgba(self.theme.panel_bg.to_u32_rgba()));
 
         if self.full {
-            let mut deck = crate::deck_view::render_deck(self);
+            // The legend covers the whole deck while held. Draw it as a
+            // direct child of the root (like the deck's own cells): nested
+            // one level deeper, this GPUI build drops its rounded fills
+            // and flex text entirely.
             if let Some(layer) = self.legend {
-                deck = deck.child(crate::legend_view::render(self, layer));
+                return with_mouse(root.child(crate::legend_view::render(self, layer)), cx);
             }
+            let deck = crate::deck_view::render_deck(self);
             return with_mouse(root.child(deck), cx);
         }
 
