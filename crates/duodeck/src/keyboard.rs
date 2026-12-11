@@ -240,7 +240,7 @@ impl Keyboard {
             let mut tracker = duodeck_core::legend::LayerTracker::new();
             loop {
                 cx.background_executor()
-                    .timer(Duration::from_millis(50))
+                    .timer(Duration::from_millis(100))
                     .await;
                 let now = std::fs::read_to_string(&legend_path)
                     .ok()
@@ -280,15 +280,28 @@ impl Keyboard {
 
         // SIGUSR1 shows the deck, SIGUSR2 hides it (wvkbd convention). The
         // handler only records the signal; the surface is touched here.
-        let signal_task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(100))
-                .await;
-            if let Some(signal) = crate::signals::take_pending() {
-                let _ = this.update(cx, |this, cx| {
-                    let visibility = this.visibility.apply(signal);
-                    this.set_visibility(visibility, cx);
-                });
+        let signal_task = cx.spawn(async move |this, cx| {
+            // Primary path: signalfd channel (zero idle wakeups). Fallback:
+            // poll the handler-recorded number.
+            if let Some(rx) = crate::signals::receiver() {
+                while let Ok(signal) = rx.recv().await {
+                    let _ = this.update(cx, |this, cx| {
+                        let visibility = this.visibility.apply(signal);
+                        this.set_visibility(visibility, cx);
+                    });
+                }
+            } else {
+                loop {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                    if let Some(signal) = crate::signals::take_pending() {
+                        let _ = this.update(cx, |this, cx| {
+                            let visibility = this.visibility.apply(signal);
+                            this.set_visibility(visibility, cx);
+                        });
+                    }
+                }
             }
         });
         k._tasks.push(signal_task);

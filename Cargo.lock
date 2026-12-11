@@ -1109,6 +1109,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-linux",
  "gpui-pre-platform",
+ "libc",
  "log",
  "uuid",
 ]
