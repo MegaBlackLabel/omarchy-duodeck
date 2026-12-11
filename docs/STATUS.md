@@ -179,10 +179,10 @@ Not done; no packages installed.
 - 2026-12-07 08:04 JST: zx01 の Ubuntu 開発機でクロスビルド（初回 11m39s、`7887bbb7819b15757582546bbe146ca7c2dce57d05b757af4d9ff1121ebdbb07`）したバイナリを Duo にデプロイ。起動後の autostart で稼働し、パネル開閉 restack 0 を確認。
 
 ## 未検証 / Still untested
-- Real-app drag-and-drop by hand (file manager or browser), from both the pad view and the keys-view trackpad. Injected pad-view tap-drag and Move+drag already work; see the packages/autostart section.
-- Real finger touch and multi-finger behaviour (tests used injected events on the same evdev device).
-- Visual check of fonts / label sizes / colors on the panel (no screenshot tool on the Duo).
-- Virtual keyboard keymap switching for ¥/£/• in real apps.
+- Real-app drag-and-drop by hand: **verified 2026-12-11** — Thunar file→folder drops from both the pad view and the keys-view small pad, with real fingers (long-press drag). Browser D&D still untested.
+- Real finger touch and multi-finger behaviour: exercised by hand on 2026-12-11 (two-finger menu hold, long-press drag, two-finger scroll); injected-event tests remain the norm for edge timing.
+- Visual check of fonts / label sizes / colors on the panel: grim screenshots used since (DP-1/DSI-1) — see the 2026-12-11 entries.
+- Virtual keyboard non-US symbols ¥/£/•: **verified 2026-12-11** in Alacritty, including rapid successive taps (combined-keymap design below).
 - 新しい Deck UI（Pad 起動・ヒント文言・グロー無し・⌨/✕ 配置）の目視確認。uinput でモード遷移は検証済み。
 
 ## 既知の課題 / Known gaps
@@ -367,3 +367,10 @@ Not done; no packages installed.
 - **バーアイコンのセル**: 当初は slot 幅×ストリップ高の縦長方形で、小文字行（% 表示）の有無でグリフの高さが揃っていなかった。セルをストリップ高の正方形にし、小文字行は常に確保してグリフを同列に揃えた。6個時は横に少し重なるため、ゾーン開始を `0.6768w` → `0.62w` に広げて中心間隔を約50px（800px幅時）にした。ヒット矩形は従来どおりスロット全面（隙間の死に領域なし）。
 - デプロイ sha256 `37ca131ffbbeae11b6c97dff659e704d302e2a38c78277ef62c2d0c0980585a4`。`cargo test -p duodeck-core`: 171 tests pass。legend は 100ms ポーリングでも `echo window > duopad.layer` で表示・`plain` で復帰を grim で再確認。
 - 後片付け: テスト用に作った `~/Downloads/{alpha,bravo,charlie,delta}.txt` と残骸 `~/.local/bin/duodeck.gz.part` を実機から削除。
+
+## 記号キーの競合修正 / Symbol keymap race (2026-12-11 JST)
+
+- 症状: ¥£• を続けて速く打つと全部 ¥ になる（単体では正しい）。対策としてキーマップ切替の前後に sleep を入れた版は逆に何も出なくなった。
+- 原因: 記号ごとに one-key キーマップへ差し替えて押していたが、Hyprland の仮想キーボードのキーマップ適用は非同期で、切り替えと押下が競合する（同一バッチ内の切替+押下は同期的に効くが、分離するし待つほど壊れる）。
+- 修正 (`duodeck-vk`): 起動時に US キーマップ文字列へ ¥£• を固定キーコード 242/243/244（xkb `<I250>`–`<I252>`、数値キーシム `0xa5`/`0xa3`/`0x1002022`）として一度だけ登録し、記号は押下だけで出す。切替自体を無くした。文字列の検証は libxkbcommon で実施（`xkb::Keymap::new_from_string` のダンプで各コードのキーシムを確認。ホストの `xkbcomp` バイナリは名前解決の癖が違うため使わないこと）。
+- 検証: 実機で通常文字＋¥£• 連打がすべて正しく出ることを確認。
