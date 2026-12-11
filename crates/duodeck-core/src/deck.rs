@@ -351,9 +351,12 @@ pub fn deck_layout_opts(
                 let icon_w = (end - start - (icons as f32 - 1.0) * icon_gap) / icons as f32;
                 for i in 0..icons {
                     let x = start + i as f32 * (icon_w + icon_gap);
-                    // Square cells, centered in the slot (hits below keep
-                    // the full slot so taps never miss).
-                    let side = icon_w.min(strip.h);
+                    // Square cells at full strip height, centered in the
+                    // slot (hits below keep the full slot so taps never
+                    // miss). With six icons the squares overlap their
+                    // neighbours slightly; same-fill cells merge into one
+                    // bar, and the glyph+sub column fits inside.
+                    let side = strip.h;
                     bar_icons.push((
                         i,
                         Rect {
@@ -758,13 +761,15 @@ mod tests {
             first.x,
             tile.x + tile.w
         );
-        assert!(last.x + last.w <= 800.0 * 0.995);
+        assert!(last.x + last.w <= 800.0, "cells stay on the deck");
         for (_, rect) in &l.bar_icons {
             assert!(rect.w >= 30.0, "six slots stay tappable: {}", rect.w);
             assert!(approx(rect.h, rect.w), "bar cells are square");
         }
         for pair in l.bar_icons.windows(2) {
-            assert!(pair[0].1.x + pair[0].1.w <= pair[1].1.x + 0.5);
+            // Cells are full-height squares and may overlap their
+            // neighbours horizontally; centers must still increase.
+            assert!(pair[0].1.x + pair[0].1.w / 2.0 < pair[1].1.x + pair[1].1.w / 2.0);
         }
 
         let hit = l.bar_icons[3].1;
@@ -791,13 +796,14 @@ mod tests {
         for pair in l.bar_icons.windows(2) {
             let (left_index, left_rect) = pair[0];
             let (right_index, right_rect) = pair[1];
-            let gap = right_rect.x - (left_rect.x + left_rect.w);
-            if gap <= 0.0 {
-                continue;
-            }
+            // Cells overlap horizontally now (full-height squares), so
+            // measure the boundary between slot centers instead of the
+            // visual gap.
+            let gap = (right_rect.x + right_rect.w / 2.0)
+                - (left_rect.x + left_rect.w / 2.0);
             checked += 1;
             let y = left_rect.y + left_rect.h / 2.0;
-            let mid = left_rect.x + left_rect.w + gap / 2.0;
+            let mid = left_rect.x + left_rect.w / 2.0 + gap / 2.0;
             assert!(
                 matches!(deck_hit(&l, mid - 1.0, y), DeckHit::Bar(i) if i == left_index),
                 "left of the {gap}px gap must hit icon {left_index}"
@@ -989,7 +995,7 @@ mod tests {
             },
         );
         assert!(
-            tile(&huge).x + tile(&huge).w <= icon_x(&huge) - 0.005 * 800.0,
+            tile(&huge).x + tile(&huge).w <= icon_x(&huge) - 0.5,
             "tile button must stop before the bar icons"
         );
     }
