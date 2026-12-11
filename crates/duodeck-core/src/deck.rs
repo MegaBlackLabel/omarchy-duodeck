@@ -410,8 +410,8 @@ pub fn deck_layout_opts(
             // Bottom-centre row: pinned apps, then + (picker closed) or ✓
             // (picker open); centred as a group.
             let pinned = options.pinned.min(MAX_PINNED);
-            let tw = 0.0996 * w;
             let th = 0.1146 * h;
+            let tw = th; // square tiles
             let ty = 0.8698 * h;
             let tg = 0.0108 * w;
             let count = pinned + 1;
@@ -801,6 +801,15 @@ mod tests {
             assert_ne!(deck_hit(&l, mid, y), DeckHit::StripEmpty);
         }
         assert!(checked >= 5, "six icons have five gaps");
+    }
+
+    #[test]
+    fn bottom_tiles_are_square() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(3, false, 0, 0));
+        assert_eq!(l.tiles.len(), 4);
+        for (_, r) in &l.tiles {
+            assert!(approx(r.w, r.h), "tile {}x{} not square", r.w, r.h);
+        }
     }
 
     #[test]
