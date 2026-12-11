@@ -3,7 +3,7 @@
 ## できていること / What works (built and unit-tested on the dev box)
 | Part | State |
 |---|---|
-| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **158 unit tests pass** (3 parse `hyprctl monitors -j`; one checks that the gaps between mirrored bar icons are tappable). |
+| `duodeck-core` | Layout (Omarchy Pocket-style ABC / 123 / #+=, 10-key rows + bottom row 123・あ・Ctrl・Alt・Space・.・←↑↓→), keyboard state (one-shot / locked Shift, latching Ctrl/Alt, chord label), key repeat (0.4 s, 66 ms, max 40), Omarchy theme (`colors.toml` + `shell.toml` alphas, abdxdev-style fills), config. **171 unit tests pass** (3 parse `hyprctl monitors -j`; menu-hold / optical-offset / bar-cell geometry pins included). |
 | `duodeck-vk` | `zwp_virtual_keyboard_v1` on its own Wayland connection/thread; US keymap via xkbcommon; non-US chars (¥ £ •) via a temporary one-key keymap (wvkbd style). Compiles; `examples/type_hello`. |
 | `duodeck-kimpanel` | `org.kde.impanel` DBus panel: receives `SetLookupTable` + preedit/visibility signals from fcitx5, sends `SelectCandidate` / page up/down. 4 unit tests pass. |
 | `duodeck` (app) | GPUI layer-shell window (namespace `duodeck`, Overlay, bottom-anchored, exclusive zone, no keyboard focus) on the output named in config (default `DP-1`, matched by Wayland output-name uuid; falls back to the lowest display). Keys fire on touch-down via the raw touch hook; pointer fallback (synthetic clicks from touch are ignored). Candidate bar (preedit + up to 8 candidates + page chips) shown when fcitx5 sends a lookup table; otherwise a status line (layer / modifiers / last chord). あ key runs `fcitx5-remote -t`. 4 unit tests pass. |
@@ -347,8 +347,23 @@ Not done; no packages installed.
 
 ## ゲームパッドの L1/R1 legend (2026-12-08 JST)
 
-- `duopad`（別プロジェクトの daemon）が L1/R1/L1+R1 の層を `/run/user/1000/duopad.layer` に書く。duodeck は 50ms ごとにそれを読み、`legend` 状態を更新する。
+- `duopad`（別プロジェクトの daemon）が L1/R1/L1+R1 の層を `/run/user/1000/duopad.layer` に書く。duodeck は 100ms ごとにそれを読み（当初 50ms、2026-12-11 に変更）、変化したときだけ `legend` 状態を更新する。
 - 保持中は Deck 全面に Omarchy Pocket 風の legend を描く（`crates/duodeck/src/legend_view.rs`、モデルは `duodeck-core/src/legend.rs`）。L1=Window（Focus/Full/Split/Menu/Close/Shrink/Grow/Scroll/Keys）、R1=Move（Swap/Max/Flip/New/Reopen/Wallpaper/Bar）、両方=Workspace。
 - 検証: `echo window > /run/user/1000/duopad.layer` で Deck に legend が出るのを grim（DP-1）で確認。`plain` で元の Deck に戻る。
 - 見た目は Pocket の legend に合わせた: 十字は土台＋シェブロン＋中央クロスヘア、左スティックの円、タイトル上の層アイコン、フェイスは円内アイコン＋右上に ABXY バッジ、START/SELECT はスタジアム型にアイコン付き。
 - 十字は土台の腕の中央にシェブロン、中心にクロスヘアを置き直し、フェイスは右へ移動、ABXY の丸は塗りつぶして下の円の線が見えないようにした。デプロイ sha256 `c08ee2ae42df8cf25b283b78dfe3a832938b1be1c395320bd86fa1aba77dcd14`。Workspace の上下アイコンは十字の腕に収まるコンパクトな四角＋矢印に。。Workspace は上下を square-arrow-up/down-exit、タイトル上は columns-3 に。Keys ビューのトラックパッドに「A Enter · B Backspace · X Tab / Y Space · START Esc」を追加。。十字中央は Lucide cross の＋、左右は ❮❯ を太字・大きめに。。L2/R2 の −/+ アイコンはラベルと分けて大きくした。。Shrink/Grow は L2/R2 と中央揃え、Focus は十字と中央揃え、Window アイコンは Lucide の app-window（角丸四角＋タイトルバー線）、十字はさらに上へ。。十字はフェイス群と同じくらいの大きさにして左へ、ショルダーは大きく四角寄りの角丸に。Shrink/Grow は L2/R2 の下、フェイス群はさらに右へ。。core 158 tests pass。
+
+## 長押しドラッグ、メニューホールド、アイドルCPU、光学補正 (2026-12-11 JST)
+
+- **長押しドラッグ**: パッドを `long-press-drag-ms`（既定 800）止めてから滑らせると、ボタン押下のままドラッグになる（ドラッグ&ドロップ用）。誤って触っただけでは発火しないよう遅めに設定。実機で Thunar のファイルのドラッグ&ドロップを確認。
+- **✕ボタンのハイブリッド化**: Omarchy パネル（`omarchy-keyboard-panel` / `-dismiss`）が開いていれば Escape で閉じ、なければ `window.close()` でウィンドウを閉じる（`hypr::panel_open` が `hyprctl layers` で判定）。Esc だけではアプリは閉じず、`window.close()` はレイヤーシェルパネルを閉じられないため分岐させる。
+- **2本指ホールドでコンテキストメニュー**: 2本指を `pad-menu-hold-ms`（既定 350）止めると指を離さずに右クリックが発火してメニューが開き、そのまま滑らせて項目に合わせ、指を離すと左クリックで選択する（`trackpad` の menu_drag 状態、移動なしのリリースは誤爆防止で無効、3本目はキャンセル、早い移動は従来どおりスクロール）。背景: Hyprland 0.57.2 ではポップアップ表示後に新しいタッチダウン（パッドの指置き含む）が始まると xdg_popup の grab が即キャンセルされるため、通常の移動・タップでは項目を選べない。代替はメニュー項目のトップ画面直接タップ。このジェスチャは「開いた後に新しいタッチダウンが起きない」ので届く。ホールド判定は 16ms の `tick()` でも行う（`has_pending_tap_drag` にメニューホールド待ちを含めてタスクを生かす。旧実装では2本指でタスクが終了し判定が走らなかった）。
+- **アイドルCPUの見直し**（15秒スレッド別計測で約6.5%→約2.2%、RSS 約156MB は不変でリークなし）:
+  - legend ポーリングは `legend::LayerTracker` でタスク側比較し、変化時のみ UI を起こす（従来は 50ms ごとに無条件 `update()`。ポーリング自体も 50ms→100ms）。
+  - ステータス取得は2段階（`status::is_full_poll`、4回に1回だけ nmcli/bluetoothctl/wpctl 等のサブプロセス群を実行。バッテリー sysfs とバー行は毎回）。
+  - SIGUSR1/2 は signalfd 化（`signals.rs`）。メインスレッドでブロックして signalfd スレッドがチャンネルへ転送、アイドル時は起きない。失敗時は従来のハンドラ+ポーリングにフォールバック。実機で hide/show 動作を確認（非表示時は `0 10675 800 600`）。
+  - `ThemeWatcher::poll` は mtime+len の stat ゲートを通ったときだけファイルを読む。
+- **グリフの光学中心補正**: grim スクショのインク実測で、歯車（右 +3.4px）・キーボード（+4.1px）・バーアイコン（agents/network/monitor/power は +3〜4px）はいずれも前進幅の中心より右に描かれていた。core に補正値を持たせた（`RoundButton::optical_dx_em`、`IconView::dx_em`、単位は em）、描画時に相対オフセットで左へ寄せる。補正後の残ズレは ±0.6 logical px 以内。
+- **バーアイコンのセル**: 当初は slot 幅×ストリップ高の縦長方形で、小文字行（% 表示）の有無でグリフの高さが揃っていなかった。セルをストリップ高の正方形にし、小文字行は常に確保してグリフを同列に揃えた。6個時は横に少し重なるため、ゾーン開始を `0.6768w` → `0.62w` に広げて中心間隔を約50px（800px幅時）にした。ヒット矩形は従来どおりスロット全面（隙間の死に領域なし）。
+- デプロイ sha256 `37ca131ffbbeae11b6c97dff659e704d302e2a38c78277ef62c2d0c0980585a4`。`cargo test -p duodeck-core`: 171 tests pass。legend は 100ms ポーリングでも `echo window > duopad.layer` で表示・`plain` で復帰を grim で再確認。
+- 後片付け: テスト用に作った `~/Downloads/{alpha,bravo,charlie,delta}.txt` と残骸 `~/.local/bin/duodeck.gz.part` を実機から削除。
