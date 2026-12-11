@@ -247,9 +247,16 @@ xkb_symbols \"(unnamed)\" {{ key <I250> {{[ {} ]}}; }};\n\
     );
 
     upload_keymap(conn, vk, &keymap)?;
+    // Hyprland applies virtual-keyboard keymaps asynchronously (compiled
+    // off the event loop). Pressing before the one-key map lands types
+    // the PREVIOUS char (rapid ¥£• taps all came out as ¥ on device).
+    // Settle briefly on both sides so press/release and the restore land
+    // under the intended maps.
+    std::thread::sleep(std::time::Duration::from_millis(50));
     vk.key(now_ms(start), 242, 1);
     vk.key(now_ms(start), 242, 0);
     conn.flush()?;
+    std::thread::sleep(std::time::Duration::from_millis(30));
     upload_keymap(conn, vk, base_keymap)?;
 
     Ok(())
