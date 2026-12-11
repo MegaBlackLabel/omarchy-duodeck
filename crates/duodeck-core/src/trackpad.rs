@@ -54,6 +54,11 @@ pub struct PadConfig {
     pub tap_drag_hold_ms: u64,
     /// Hold a single touch still this long, then move to drag with the button held.
     pub long_press_drag_ms: u64,
+    /// Hold two fingers still this long to open the context menu,
+    /// then drag and release to pick an item.
+    pub menu_hold_ms: u64,
+    /// Max centroid drift while the two-finger hold arms.
+    pub menu_hold_slop: f32,
     /// Finger travel (px, mean of the fingers) per wheel step of a three-finger swipe.
     pub swipe_step: f32,
     pub ghost_ms: u64,
@@ -72,7 +77,9 @@ impl Default for PadConfig {
             tap_drag: true,
             tap_drag_ms: 200,
             tap_drag_hold_ms: 180,
-            long_press_drag_ms: 450,
+            long_press_drag_ms: 800,
+            menu_hold_ms: 350,
+            menu_hold_slop: 16.0,
             swipe_step: 30.0,
             ghost_ms: 30,
             ghost_distance: 30.0,
@@ -93,6 +100,8 @@ impl PadConfig {
             tap_drag_ms: c.tap_drag_ms,
             tap_drag_hold_ms: c.tap_drag_hold_ms,
             long_press_drag_ms: c.long_press_drag_ms,
+            menu_hold_ms: c.pad_menu_hold_ms,
+            menu_hold_slop: c.tap_slop * 2.0,
             swipe_step: c.swipe_step,
             ghost_ms: c.ghost_ms,
             ghost_distance: c.ghost_distance,
@@ -145,6 +154,12 @@ pub struct Gesture {
     flick: bool,
     flicking: bool,
     flick_dir: Flick,
+    /// Two-finger hold fired a right click; sliding moves the pointer
+    /// and lifting the fingers clicks under it (context-menu picking).
+    menu_drag: bool,
+    menu_dead: bool,
+    menu_travel_x: f32,
+    menu_travel_y: f32,
 }
 
 impl Gesture {
@@ -170,6 +185,10 @@ impl Gesture {
             flick: false,
             flicking: false,
             flick_dir: Flick::Right,
+            menu_drag: false,
+            menu_dead: false,
+            menu_travel_x: 0.0,
+            menu_travel_y: 0.0,
         }
     }
 
@@ -264,6 +283,10 @@ impl Gesture {
         self.drag_happened = false;
         self.drag_pending = false;
         self.flicking = false;
+        self.menu_drag = false;
+        self.menu_dead = false;
+        self.menu_travel_x = 0.0;
+        self.menu_travel_y = 0.0;
     }
 
     pub fn down(&mut self, id: i64, x: f32, y: f32, t_ms: u64) -> Vec<PointerOut> {
@@ -290,6 +313,10 @@ impl Gesture {
             self.drag_happened = false;
             self.drag_pending = false;
             self.flicking = false;
+            self.menu_drag = false;
+            self.menu_dead = false;
+            self.menu_travel_x = 0.0;
+            self.menu_travel_y = 0.0;
 
             if let Some(lt) = self.last_tap_up.take() {
                 if self.cfg.tap_drag && t_ms >= lt && t_ms - lt <= self.cfg.tap_drag_ms {
@@ -372,27 +399,6 @@ impl Gesture {
             }
         }
 
-        if !self.drag
-            && !self.drag_pending
-            && !self.multi
-            && !self.scrolling
-            && self.confirmed_count() == 1
-        {
-            let elapsed = t_ms.saturating_sub(f.down_t);
-            let dx = x - f.start_x;
-            let dy = y - f.start_y;
-            if elapsed >= self.cfg.long_press_drag_ms
-                && (dx * dx + dy * dy).sqrt() > self.cfg.tap_slop
-            {
-                self.drag_id = Some(id);
-                self.engage_drag();
-                out.push(PointerOut::Button {
-                    button: Button::Left,
-                    pressed: true,
-                });
-            }
-        }
-
         if self.drag {
             if Some(id) != self.drag_id {
                 if let Some(fp) = self.fingers.get_mut(&id) {
@@ -431,6 +437,35 @@ impl Gesture {
         }
 
         if self.multi {
+            if self.menu_drag && self.confirmed_count() > 2 {
+                self.menu_drag = false;
+            }
+            if self.menu_drag || self.try_fire_menu_hold(t_ms) {
+                let dx = x - f.last_x;
+                let dy = y - f.last_y;
+                let n = self.confirmed_count().max(1) as f32;
+                let mean_x = dx / n;
+                let mean_y = dy / n;
+                self.menu_travel_x += mean_x;
+                self.menu_travel_y += mean_y;
+                if mean_x != 0.0 || mean_y != 0.0 {
+                    out.push(PointerOut::Motion {
+                        dx: mean_x as f64,
+                        dy: mean_y as f64,
+                    });
+                }
+                if let Some(fp) = self.fingers.get_mut(&id) {
+                    fp.last_x = x;
+                    fp.last_y = y;
+                    fp.last_t = t_ms;
+                }
+                return out;
+            }
+            if self.confirmed_count() == 2
+                && self.menu_centroid_displacement() > self.cfg.menu_hold_slop
+            {
+                self.menu_dead = true;
+            }
             let dx = x - f.last_x;
             let dy = y - f.last_y;
             let n = self.confirmed_count() as f32;
@@ -617,6 +652,27 @@ impl Gesture {
             }
         }
 
+        if self.menu_drag {
+            if self.fingers.is_empty() {
+                let travel =
+                    (self.menu_travel_x * self.menu_travel_x + self.menu_travel_y * self.menu_travel_y)
+                        .sqrt();
+                self.menu_drag = false;
+                if travel > self.cfg.menu_hold_slop && self.max_fingers == 2 {
+                    out.push(PointerOut::Button {
+                        button: Button::Left,
+                        pressed: true,
+                    });
+                    out.push(PointerOut::Button {
+                        button: Button::Left,
+                        pressed: false,
+                    });
+                }
+                self.reset_gesture();
+            }
+            return out;
+        }
+
         if self.fingers.is_empty() {
             let duration = t_ms.saturating_sub(self.gesture_start);
 
@@ -706,6 +762,64 @@ impl Gesture {
             && self.fingers.values().any(|f| f.confirmed)
     }
 
+    /// Distance between the confirmed fingers' start centroid and their
+    /// current centroid.
+    fn menu_centroid_displacement(&self) -> f32 {
+        let mut sx = 0.0;
+        let mut sy = 0.0;
+        let mut lx = 0.0;
+        let mut ly = 0.0;
+        let mut n = 0.0;
+        for f in self.fingers.values().filter(|f| f.confirmed) {
+            sx += f.start_x;
+            sy += f.start_y;
+            lx += f.last_x;
+            ly += f.last_y;
+            n += 1.0;
+        }
+        if n == 0.0 {
+            return 0.0;
+        }
+        let dx = lx / n - sx / n;
+        let dy = ly / n - sy / n;
+        (dx * dx + dy * dy).sqrt()
+    }
+
+    /// Fire the two-finger hold once both fingers have stayed still past
+    /// `menu_hold_ms`. Any earlier slide (scroll intent) disarms it.
+    fn try_fire_menu_hold(&mut self, t_ms: u64) -> bool {
+        if self.menu_drag
+            || self.menu_dead
+            || self.drag_pending
+            || self.drag
+            || self.drag_happened
+            || self.scrolling
+            || self.flicking
+        {
+            return false;
+        }
+        let mut count = 0usize;
+        let mut t0 = 0u64;
+        for f in self.fingers.values().filter(|f| f.confirmed) {
+            count += 1;
+            t0 = t0.max(f.down_t);
+        }
+        if count != 2 {
+            return false;
+        }
+        if t_ms.saturating_sub(t0) < self.cfg.menu_hold_ms {
+            return false;
+        }
+        if self.menu_centroid_displacement() > self.cfg.menu_hold_slop {
+            self.menu_dead = true;
+            return false;
+        }
+        self.menu_drag = true;
+        self.menu_travel_x = 0.0;
+        self.menu_travel_y = 0.0;
+        true
+    }
+
     fn engage_drag(&mut self) {
         self.drag_pending = false;
         self.drag = true;
@@ -716,6 +830,19 @@ impl Gesture {
     /// Engage delayed tap-drag once the second touch has stayed within slop
     /// for `tap_drag_hold_ms`. Safe to call at any time.
     pub fn tick(&mut self, t_ms: u64) -> Vec<PointerOut> {
+        self.promote_unconfirmed(t_ms);
+        if self.try_fire_menu_hold(t_ms) {
+            return vec![
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: true,
+                },
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: false,
+                },
+            ];
+        }
         if !self.drag_pending {
             // Long-press drag: a single touch held still past the threshold
             // engages the button so the following move drags.
@@ -1062,6 +1189,123 @@ mod tests {
         assert!(total_dy < 0.0, "total_dy = {}", total_dy);
     }
 
+
+    #[test]
+    fn two_finger_hold_opens_menu_drag_and_release_clicks() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 100.0, 10).is_empty());
+        // Holding both fingers still past the hold threshold fires a right
+        // click (context menu opens) with the fingers still down.
+        let out = g.tick(400);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Right,
+                    pressed: false
+                },
+            ]
+        );
+        // Sliding without a new touch-down moves the pointer (no scroll).
+        let mut dy = 0.0;
+        for e in g.motion(1, 100.0, 140.0, 420) {
+            match e {
+                PointerOut::Motion { dy: ddy, .. } => dy += ddy as f32,
+                PointerOut::Scroll { .. } => panic!("unexpected scroll"),
+                _ => {}
+            }
+        }
+        for e in g.motion(2, 200.0, 140.0, 421) {
+            match e {
+                PointerOut::Motion { dy: ddy, .. } => dy += ddy as f32,
+                PointerOut::Scroll { .. } => panic!("unexpected scroll"),
+                _ => {}
+            }
+        }
+        assert!((dy - 40.0).abs() < 0.01, "dy = {}", dy);
+        // Lifting the fingers clicks whatever is under the pointer.
+        assert!(g.up(1, 450).is_empty());
+        let out = g.up(2, 460);
+        assert_eq!(
+            out,
+            vec![
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                },
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: false
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn two_finger_early_move_disarms_menu_hold() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 200.0, 10).is_empty());
+        let mut total_dy = 0.0;
+        for i in 0..3 {
+            let t = 40 + i * 10;
+            for e in g.motion(1, 100.0, 90.0 - (i as f32) * 15.0, t) {
+                if let PointerOut::Scroll { dy, .. } = e {
+                    total_dy += dy as f32;
+                }
+            }
+            for e in g.motion(2, 200.0, 190.0 - (i as f32) * 15.0, t + 1) {
+                if let PointerOut::Scroll { dy, .. } = e {
+                    total_dy += dy as f32;
+                }
+            }
+        }
+        assert!(total_dy > 0.0, "total_dy = {}", total_dy);
+        // The hold must not fire a right click once scrolling has begun.
+        assert!(g.tick(600).is_empty());
+    }
+
+    #[test]
+    fn menu_hold_release_without_move_does_not_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 100.0, 10).is_empty());
+        assert_eq!(g.tick(400).len(), 2);
+        assert!(g.up(1, 450).is_empty());
+        assert!(g.up(2, 460).is_empty());
+    }
+
+    #[test]
+    fn third_finger_cancels_menu_drag_click() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 100.0, 10).is_empty());
+        assert_eq!(g.tick(400).len(), 2);
+        assert!(g.down(3, 300.0, 100.0, 420).is_empty());
+        let _ = g.motion(3, 300.0, 150.0, 440);
+        let _ = g.motion(1, 100.0, 150.0, 450);
+        let mut outs = Vec::new();
+        outs.extend(g.up(1, 460));
+        outs.extend(g.up(2, 470));
+        outs.extend(g.up(3, 480));
+        assert!(
+            !outs.iter().any(|e| matches!(
+                e,
+                PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true
+                }
+            )),
+            "outs = {:?}",
+            outs
+        );
+    }
+
     #[test]
     fn tap_then_drag() {
         let mut g = Gesture::new(PadConfig::default());
@@ -1311,7 +1555,7 @@ mod tests {
     fn long_press_then_move_drags() {
         let mut g = Gesture::new(PadConfig::default());
         assert!(g.down(1, 10.0, 10.0, 0).is_empty());
-        let out = g.tick(500);
+        let out = g.tick(900);
         assert_eq!(
             out,
             vec![PointerOut::Button {
