@@ -52,6 +52,8 @@ pub struct PadConfig {
     pub tap_drag_ms: u64,
     /// How long the second touch must stay within `tap_slop` before tap-drag engages.
     pub tap_drag_hold_ms: u64,
+    /// Hold a single touch still this long, then move to drag with the button held.
+    pub long_press_drag_ms: u64,
     /// Finger travel (px, mean of the fingers) per wheel step of a three-finger swipe.
     pub swipe_step: f32,
     pub ghost_ms: u64,
@@ -70,6 +72,7 @@ impl Default for PadConfig {
             tap_drag: true,
             tap_drag_ms: 200,
             tap_drag_hold_ms: 180,
+            long_press_drag_ms: 450,
             swipe_step: 30.0,
             ghost_ms: 30,
             ghost_distance: 30.0,
@@ -89,6 +92,7 @@ impl PadConfig {
             tap_drag: c.tap_drag,
             tap_drag_ms: c.tap_drag_ms,
             tap_drag_hold_ms: c.tap_drag_hold_ms,
+            long_press_drag_ms: c.long_press_drag_ms,
             swipe_step: c.swipe_step,
             ghost_ms: c.ghost_ms,
             ghost_distance: c.ghost_distance,
@@ -365,6 +369,27 @@ impl Gesture {
                     fp.last_t = t_ms;
                 }
                 return out;
+            }
+        }
+
+        if !self.drag
+            && !self.drag_pending
+            && !self.multi
+            && !self.scrolling
+            && self.confirmed_count() == 1
+        {
+            let elapsed = t_ms.saturating_sub(f.down_t);
+            let dx = x - f.start_x;
+            let dy = y - f.start_y;
+            if elapsed >= self.cfg.long_press_drag_ms
+                && (dx * dx + dy * dy).sqrt() > self.cfg.tap_slop
+            {
+                self.drag_id = Some(id);
+                self.engage_drag();
+                out.push(PointerOut::Button {
+                    button: Button::Left,
+                    pressed: true,
+                });
             }
         }
 
@@ -671,7 +696,14 @@ impl Gesture {
     }
 
     pub fn has_pending_tap_drag(&self) -> bool {
-        self.drag_pending
+        if self.drag_pending {
+            return true;
+        }
+        !self.drag
+            && !self.drag_happened
+            && !self.multi
+            && self.confirmed_count() == 1
+            && self.fingers.values().any(|f| f.confirmed)
     }
 
     fn engage_drag(&mut self) {
@@ -685,7 +717,28 @@ impl Gesture {
     /// for `tap_drag_hold_ms`. Safe to call at any time.
     pub fn tick(&mut self, t_ms: u64) -> Vec<PointerOut> {
         if !self.drag_pending {
-            return Vec::new();
+            // Long-press drag: a single touch held still past the threshold
+            // engages the button so the following move drags.
+            if self.drag || self.drag_happened || self.multi || self.confirmed_count() != 1 {
+                return Vec::new();
+            }
+            let Some((&id, f)) = self.fingers.iter().next() else {
+                return Vec::new();
+            };
+            if !f.confirmed || t_ms.saturating_sub(f.down_t) < self.cfg.long_press_drag_ms {
+                return Vec::new();
+            }
+            let dx = f.last_x - f.start_x;
+            let dy = f.last_y - f.start_y;
+            if (dx * dx + dy * dy).sqrt() > self.cfg.tap_slop {
+                return Vec::new();
+            }
+            self.drag_id = Some(id);
+            self.engage_drag();
+            return vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true,
+            }];
         }
         let Some(id) = self.drag_id else {
             return Vec::new();
@@ -1252,6 +1305,43 @@ mod tests {
         assert!(g.down(1, 10.0, 10.0, 60).is_empty());
         assert!(g.tick(239).is_empty());
         assert!(g.has_pending_tap_drag());
+    }
+
+    #[test]
+    fn long_press_then_move_drags() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.tick(500);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: true
+            }]
+        );
+        let out = g.motion(1, 30.0, 10.0, 520);
+        assert_eq!(out.len(), 1);
+        assert!(matches!(out[0], PointerOut::Motion { .. }));
+        let out = g.up(1, 540);
+        assert_eq!(
+            out,
+            vec![PointerOut::Button {
+                button: Button::Left,
+                pressed: false
+            }]
+        );
+    }
+
+    #[test]
+    fn quick_slide_does_not_drag() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 10.0, 10.0, 0).is_empty());
+        let out = g.motion(1, 60.0, 10.0, 50);
+        assert!(
+            out.iter()
+                .all(|o| !matches!(o, PointerOut::Button { .. })),
+            "quick slide must stay plain pointer motion, got {out:?}"
+        );
     }
 
     #[test]

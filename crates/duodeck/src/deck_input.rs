@@ -62,7 +62,7 @@ impl Keyboard {
             }
             DeckHit::Round(b) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
-                self.round_action(b);
+                self.round_action(b, cx);
             }
             DeckHit::Bar(index) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
@@ -296,13 +296,16 @@ impl Keyboard {
         self.run_on_main("app", &cmd, None);
     }
 
-    fn round_action(&mut self, b: RoundButton) {
+    fn round_action(&mut self, b: RoundButton, cx: &mut Context<Keyboard>) {
         match b {
             RoundButton::Settings => {
                 let cmd = self.config.settings_command.clone();
                 self.run_on_main("settings", &cmd, None);
             }
-            RoundButton::Close => crate::hypr::dispatch("hl.dsp.window.close()"),
+            // Close dismisses overlays (menus, panels, dialogs) via Escape.
+            // Window closing stays with the L1+B gamepad chord; the old
+            // window.close() dispatch did nothing for layer-shell panels.
+            RoundButton::Close => self.press_action(KeyAction::Named(Named::Escape), cx),
             RoundButton::Mic => {
                 let cmd = self.expand(&self.config.mic_command, None);
                 crate::hypr::run_sh("mic", &cmd, None);
