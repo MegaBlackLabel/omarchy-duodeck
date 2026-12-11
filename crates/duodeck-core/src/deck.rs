@@ -351,13 +351,16 @@ pub fn deck_layout_opts(
                 let icon_w = (end - start - (icons as f32 - 1.0) * icon_gap) / icons as f32;
                 for i in 0..icons {
                     let x = start + i as f32 * (icon_w + icon_gap);
+                    // Square cells, centered in the slot (hits below keep
+                    // the full slot so taps never miss).
+                    let side = icon_w.min(strip.h);
                     bar_icons.push((
                         i,
                         Rect {
-                            x,
-                            y: strip.y,
-                            w: icon_w,
-                            h: strip.h,
+                            x: x + (icon_w - side) / 2.0,
+                            y: strip.y + (strip.h - side) / 2.0,
+                            w: side,
+                            h: side,
                         },
                     ));
                     // Fill half of each neighbouring gap: adjacent hit areas
@@ -410,8 +413,8 @@ pub fn deck_layout_opts(
             // Bottom-centre row: pinned apps, then + (picker closed) or ✓
             // (picker open); centred as a group.
             let pinned = options.pinned.min(MAX_PINNED);
+            let tw = 0.0996 * w;
             let th = 0.1146 * h;
-            let tw = th; // square tiles
             let ty = 0.8698 * h;
             let tg = 0.0108 * w;
             let count = pinned + 1;
@@ -758,7 +761,7 @@ mod tests {
         assert!(last.x + last.w <= 800.0 * 0.995);
         for (_, rect) in &l.bar_icons {
             assert!(rect.w >= 30.0, "six slots stay tappable: {}", rect.w);
-            assert!(approx(rect.h, l.strip.h));
+            assert!(approx(rect.h, rect.w), "bar cells are square");
         }
         for pair in l.bar_icons.windows(2) {
             assert!(pair[0].1.x + pair[0].1.w <= pair[1].1.x + 0.5);
@@ -769,6 +772,16 @@ mod tests {
             deck_hit(&l, hit.x + hit.w / 2.0, hit.y + hit.h / 2.0),
             DeckHit::Bar(3)
         );
+    }
+
+    #[test]
+    fn bar_icon_cells_are_square() {
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        assert_eq!(l.bar_icons.len(), 6);
+        for (_, r) in &l.bar_icons {
+            assert!(approx(r.w, r.h), "bar cell {}x{} not square", r.w, r.h);
+            assert!(r.y + r.h <= 0.0104 * 600.0 + 0.0833 * 600.0 + 0.01);
+        }
     }
 
     #[test]
@@ -801,15 +814,6 @@ mod tests {
             assert_ne!(deck_hit(&l, mid, y), DeckHit::StripEmpty);
         }
         assert!(checked >= 5, "six icons have five gaps");
-    }
-
-    #[test]
-    fn bottom_tiles_are_square() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(3, false, 0, 0));
-        assert_eq!(l.tiles.len(), 4);
-        for (_, r) in &l.tiles {
-            assert!(approx(r.w, r.h), "tile {}x{} not square", r.w, r.h);
-        }
     }
 
     #[test]
