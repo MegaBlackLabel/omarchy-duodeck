@@ -23,6 +23,30 @@ pub struct Legend {
     pub select: &'static str,
 }
 
+/// Change tracker for the polled layer file. `offer` reports whether the
+/// polled value differs from the last one, so the app can skip waking the
+/// UI thread (and repainting) on unchanged polls.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct LayerTracker {
+    current: Option<Layer>,
+}
+
+impl LayerTracker {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn offer(&mut self, next: Option<Layer>) -> bool {
+        let changed = next != self.current;
+        self.current = next;
+        changed
+    }
+
+    pub fn current(&self) -> Option<Layer> {
+        self.current
+    }
+}
+
 /// Parses the state `duopad` writes (`plain` has no legend).
 pub fn parse(text: &str) -> Option<Layer> {
     match text.trim() {
@@ -81,6 +105,26 @@ pub fn of(layer: Layer) -> Legend {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+
+    #[test]
+    fn tracker_reports_only_changes() {
+        let mut t = LayerTracker::new();
+        // Unchanged polls (including the initial None) do not fire.
+        assert!(!t.offer(None));
+        assert!(!t.offer(None));
+        // A new layer fires once, then settles.
+        assert!(t.offer(Some(Layer::Window)));
+        assert_eq!(t.current(), Some(Layer::Window));
+        assert!(!t.offer(Some(Layer::Window)));
+        // Switching layers fires again.
+        assert!(t.offer(Some(Layer::Move)));
+        assert_eq!(t.current(), Some(Layer::Move));
+        // Releasing the shoulder (back to None) fires once.
+        assert!(t.offer(None));
+        assert_eq!(t.current(), None);
+        assert!(!t.offer(None));
+    }
 
     #[test]
     fn parses_the_layers_and_ignores_plain() {

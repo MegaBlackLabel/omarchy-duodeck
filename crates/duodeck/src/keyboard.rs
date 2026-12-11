@@ -234,19 +234,24 @@ impl Keyboard {
         let legend_path = std::env::var("XDG_RUNTIME_DIR")
             .map(|dir| format!("{dir}/duopad.layer"))
             .unwrap_or_else(|_| "/tmp/duopad.layer".to_string());
-        let legend_task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(50))
-                .await;
-            let now = std::fs::read_to_string(&legend_path)
-                .ok()
-                .and_then(|text| duodeck_core::legend::parse(&text));
-            let _ = this.update(cx, |this, cx| {
-                if this.legend != now {
-                    this.legend = now;
-                    cx.notify();
+        let legend_task = cx.spawn(async move |this, cx| {
+            // Compare in the task: an unchanged poll must not wake the UI
+            // thread at all (that was a steady idle CPU burn).
+            let mut tracker = duodeck_core::legend::LayerTracker::new();
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(50))
+                    .await;
+                let now = std::fs::read_to_string(&legend_path)
+                    .ok()
+                    .and_then(|text| duodeck_core::legend::parse(&text));
+                if tracker.offer(now) {
+                    let _ = this.update(cx, |this, cx| {
+                        this.legend = now;
+                        cx.notify();
+                    });
                 }
-            });
+            }
         });
         k._tasks.push(legend_task);
 
