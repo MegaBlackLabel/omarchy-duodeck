@@ -141,11 +141,14 @@ pub enum Tone {
     Warn,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct IconView {
     pub glyph: String,
     pub sub: Option<String>,
     pub tone: Tone,
+    /// Optical horizontal correction in ems: these Nerd Font glyphs draw
+    /// their ink right of the advance-box center.
+    pub dx_em: f32,
 }
 
 /// capacity: contents of /sys/class/power_supply/<bat>/capacity (e.g. "21\n");
@@ -344,19 +347,20 @@ impl Status {
     /// audio pick a glyph from the live reading; every other widget uses the
     /// glyph table in `crate::bar`.
     pub fn icon(&self, id: &str) -> IconView {
-        fn view(glyph: &str, sub: Option<String>, tone: Tone) -> IconView {
+        fn view(glyph: &str, sub: Option<String>, tone: Tone, dx_em: f32) -> IconView {
             IconView {
                 glyph: glyph.to_string(),
                 sub,
                 tone,
+                dx_em,
             }
         }
 
         match id {
-            "omarchy.monitor" => view("\u{f0379}", None, Tone::Normal),
+            "omarchy.monitor" => view("\u{f0379}", None, Tone::Normal, -0.12),
 
             "omarchy.power" => match self.battery {
-                None => view("\u{f0091}", None, Tone::Dim),
+                None => view("\u{f0091}", None, Tone::Dim, -0.11),
                 Some(b) => {
                     let idx = (b.percent as usize / 10).min(10);
                     let glyph = if b.charging {
@@ -371,47 +375,48 @@ impl Status {
                     } else {
                         Tone::Normal
                     };
-                    view(glyph, Some(format!("{}%", b.percent)), tone)
+                    view(glyph, Some(format!("{}%", b.percent)), tone, -0.11)
                 }
             },
 
             "omarchy.network" => match &self.wifi {
-                Some(Wifi::Connected(_)) => view("\u{f05a9}", None, Tone::Normal),
-                Some(Wifi::Disconnected) => view("\u{f092f}", None, Tone::Dim),
-                Some(Wifi::Off) => view("\u{f05aa}", None, Tone::Dim),
-                Some(Wifi::Unknown) | None => view("\u{f092b}", None, Tone::Dim),
+                Some(Wifi::Connected(_)) => view("\u{f05a9}", None, Tone::Normal, -0.15),
+                Some(Wifi::Disconnected) => view("\u{f092f}", None, Tone::Dim, -0.15),
+                Some(Wifi::Off) => view("\u{f05aa}", None, Tone::Dim, -0.15),
+                Some(Wifi::Unknown) | None => view("\u{f092b}", None, Tone::Dim, -0.15),
             },
 
             "omarchy.bluetooth" => match self.bluetooth {
-                None => view("\u{f00b2}", None, Tone::Dim),
+                None => view("\u{f00b2}", None, Tone::Dim, 0.0),
                 Some(bt) => {
                     if !bt.powered {
-                        view("\u{f00b2}", None, Tone::Dim)
+                        view("\u{f00b2}", None, Tone::Dim, 0.0)
                     } else if bt.connected == 0 {
-                        view("\u{f00af}", None, Tone::Normal)
+                        view("\u{f00af}", None, Tone::Normal, 0.0)
                     } else {
-                        view("\u{f00b1}", Some(bt.connected.to_string()), Tone::Accent)
+                        view("\u{f00b1}", Some(bt.connected.to_string()), Tone::Accent, 0.0)
                     }
                 }
             },
 
             "omarchy.audio" => match self.volume {
-                None => view("\u{f0581}", None, Tone::Dim),
-                Some(v) if v.muted => view("\u{f0581}", Some("mute".to_string()), Tone::Dim),
-                Some(v) if v.percent == 0 => view("\u{f0581}", Some("0%".to_string()), Tone::Dim),
+                None => view("\u{f0581}", None, Tone::Dim, 0.0),
+                Some(v) if v.muted => view("\u{f0581}", Some("mute".to_string()), Tone::Dim, 0.0),
+                Some(v) if v.percent == 0 => view("\u{f0581}", Some("0%".to_string()), Tone::Dim, 0.0),
                 Some(v) if v.percent < 34 => {
-                    view("\u{f057f}", Some(format!("{}%", v.percent)), Tone::Normal)
+                    view("\u{f057f}", Some(format!("{}%", v.percent)), Tone::Normal, 0.0)
                 }
                 Some(v) if v.percent < 67 => {
-                    view("\u{f0580}", Some(format!("{}%", v.percent)), Tone::Normal)
+                    view("\u{f0580}", Some(format!("{}%", v.percent)), Tone::Normal, 0.0)
                 }
-                Some(v) => view("\u{f057e}", Some(format!("{}%", v.percent)), Tone::Normal),
+                Some(v) => view("\u{f057e}", Some(format!("{}%", v.percent)), Tone::Normal, 0.0),
             },
 
             other => view(
                 crate::bar::glyph(other),
                 crate::bar::sub_label(other, self.battery.map(|b| (b.percent, b.charging))),
                 Tone::Normal,
+                if other == "omarchy.agents" { -0.13 } else { 0.0 },
             ),
         }
     }
@@ -421,7 +426,51 @@ impl Status {
 mod tests {
     use super::*;
 
-        #[test]
+    
+    #[test]
+    fn icon_optical_offsets_match_measured_glyph_drift() {
+        // Glyph ink sits right of its advance box for these Nerd Font
+        // glyphs; dx_em (fractions of the rendered size) compensates.
+        let near = |a: f32, b: f32| (a - b).abs() < 0.005;
+        let st = Status::default();
+        assert!(near(st.icon("omarchy.monitor").dx_em, -0.12), "monitor");
+        assert!(near(st.icon("omarchy.agents").dx_em, -0.13), "agents");
+
+        let wifi_off = Status {
+            wifi: Some(Wifi::Disconnected),
+            ..Default::default()
+        };
+        assert!(near(wifi_off.icon("omarchy.network").dx_em, -0.15), "network");
+
+        let batt = Status {
+            battery: Some(Battery {
+                percent: 39,
+                charging: true,
+            }),
+            ..Default::default()
+        };
+        assert!(near(batt.icon("omarchy.power").dx_em, -0.11), "power");
+
+        let bt = Status {
+            bluetooth: Some(Bluetooth {
+                powered: true,
+                connected: 0,
+            }),
+            ..Default::default()
+        };
+        assert!(near(bt.icon("omarchy.bluetooth").dx_em, 0.0), "bluetooth");
+
+        let vol = Status {
+            volume: Some(Volume {
+                percent: 65,
+                muted: false,
+            }),
+            ..Default::default()
+        };
+        assert!(near(vol.icon("omarchy.audio").dx_em, 0.0), "audio");
+    }
+
+    #[test]
     fn full_poll_every_fourth_cycle() {
         assert!(is_full_poll(0));
         assert!(!is_full_poll(1));

@@ -173,19 +173,25 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         .justify_center()
                         .child(
                             div()
+                                .relative()
+                                .left(px(icon.dx_em * size))
                                 .text_size(px(size))
                                 .line_height(px(size))
                                 .child(icon.glyph),
                         ),
                 );
+            let sub_px = k.small_font_px() * 0.8;
             if let Some(sub) = icon.sub {
-                let sub_px = k.small_font_px() * 0.8;
                 col = col.child(
                     div()
                         .text_size(px(sub_px))
                         .line_height(px(sub_px))
                         .child(sub),
                 );
+            } else {
+                // Reserve the sub line so glyphs without a sub sit at the
+                // same height as glyphs with one.
+                col = col.child(div().h(px(sub_px)));
             }
             let cell = div()
                 .absolute()
@@ -298,6 +304,8 @@ pub fn render_deck(k: &Keyboard) -> Div {
                     .justify_center()
                     .child(
                         div()
+                            .relative()
+                            .left(px(btn.optical_dx_em() * k.font_px() * 1.25))
                             .text_size(px(k.font_px() * 1.25))
                             .line_height(px(k.font_px() * 1.25))
                             .child(btn.label()),

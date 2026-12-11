@@ -68,6 +68,17 @@ impl RoundButton {
             RoundButton::ToPad => "\u{f07f8}",
         }
     }
+
+    /// Optical horizontal correction in ems (fractions of the rendered
+    /// glyph size). The gear and keyboard Nerd Font glyphs draw their ink
+    /// right of the advance-box center, so they shift slightly left.
+    pub fn optical_dx_em(self) -> f32 {
+        match self {
+            RoundButton::Settings => -0.10,
+            RoundButton::Keyboard => -0.12,
+            _ => 0.0,
+        }
+    }
 }
 
 /// Hint line at the bottom of the trackpad surface.
@@ -637,6 +648,18 @@ mod tests {
         assert!(l.tiles.is_empty());
         assert!(l.bar_icons.is_empty());
         assert!(l.app_rows.is_empty());
+    }
+
+    #[test]
+    fn round_button_optical_offsets() {
+        // Measured on device: gear/keyboard ink sits ~0.10-0.12em right of
+        // center inside these Nerd Font glyphs; the rest are centered.
+        let near = |a: f32, b: f32| (a - b).abs() < 0.005;
+        assert!(near(RoundButton::Settings.optical_dx_em(), -0.10));
+        assert!(near(RoundButton::Keyboard.optical_dx_em(), -0.12));
+        assert!(near(RoundButton::Mic.optical_dx_em(), 0.0));
+        assert!(near(RoundButton::Close.optical_dx_em(), 0.0));
+        assert!(near(RoundButton::ToPad.optical_dx_em(), 0.0));
     }
 
     #[test]
