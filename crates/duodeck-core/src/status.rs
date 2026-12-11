@@ -111,6 +111,16 @@ impl ImeMode {
     }
 }
 
+/// The status watcher runs a full poll (nmcli, bluetoothctl, wpctl, ...)
+/// only on every Nth cycle; battery and bar icons refresh every cycle from
+/// sysfs and a file read. Each full poll spawns ~8 processes (~300 ms CPU),
+/// so the cheap cycles keep idle cost near zero without stale icons.
+pub const FULL_POLL_EVERY: u64 = 4;
+
+pub fn is_full_poll(cycle: u64) -> bool {
+    cycle % FULL_POLL_EVERY == 0
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub struct Status {
     /// Bar widget ids mirrored into the pad strip, rightmost six.
@@ -411,7 +421,18 @@ impl Status {
 mod tests {
     use super::*;
 
-    #[test]
+        #[test]
+    fn full_poll_every_fourth_cycle() {
+        assert!(is_full_poll(0));
+        assert!(!is_full_poll(1));
+        assert!(!is_full_poll(2));
+        assert!(!is_full_poll(3));
+        assert!(is_full_poll(4));
+        assert!(!is_full_poll(5));
+        assert!(is_full_poll(8));
+    }
+
+#[test]
     fn battery_parsing() {
         let b = parse_battery("21\n", "Charging\n").unwrap();
         assert_eq!(

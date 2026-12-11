@@ -283,23 +283,54 @@ fn theme_from_text(colors_text: &str, shell_text: &str) -> Theme {
 /// Reloads the theme only when `colors.toml` or `shell.toml` changed.
 /// The first `poll` after construction is quiet: the app loaded the theme
 /// itself, so a poll has nothing new to report.
+#[derive(Clone, Copy, PartialEq)]
+struct Stamp {
+    modified: std::time::SystemTime,
+    len: u64,
+}
+
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    Some(Stamp {
+        modified: meta.modified().ok()?,
+        len: meta.len(),
+    })
+}
+
 pub struct ThemeWatcher {
     directory: PathBuf,
     colors: String,
     shell: String,
+    stamps: (Option<Stamp>, Option<Stamp>),
 }
 
 impl ThemeWatcher {
     pub fn new(directory: PathBuf) -> Self {
         let (colors, shell) = Self::read(&directory);
+        let stamps = Self::stamps(&directory);
         Self {
             directory,
             colors,
             shell,
+            stamps,
         }
     }
 
+    fn stamps(directory: &Path) -> (Option<Stamp>, Option<Stamp>) {
+        (
+            stamp_of(&directory.join("colors.toml")),
+            stamp_of(&directory.join("shell.toml")),
+        )
+    }
+
     pub fn poll(&mut self) -> Option<Theme> {
+        // Stat first: unchanged files skip the reads entirely.
+        let stamps = Self::stamps(&self.directory);
+        if stamps == self.stamps {
+            return None;
+        }
+        self.stamps = stamps;
+
         let (colors, shell) = Self::read(&self.directory);
         if colors == self.colors && shell == self.shell {
             return None;
@@ -325,6 +356,24 @@ pub fn load_theme() -> Theme {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn watcher_polls_quiet_until_a_file_changes() {
+        let dir = std::env::temp_dir().join(format!("duodeck-theme-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("colors.toml"), "aaaa").unwrap();
+        std::fs::write(dir.join("shell.toml"), "bbbb").unwrap();
+        let mut w = ThemeWatcher::new(dir.clone());
+        // Nothing changed since construction: quiet.
+        assert!(w.poll().is_none());
+        // Same-length edit still counts (mtime gate).
+        std::fs::write(dir.join("colors.toml"), "cccc").unwrap();
+        assert!(w.poll().is_some());
+        // Settled again.
+        assert!(w.poll().is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn parses_supported_hex_formats() {

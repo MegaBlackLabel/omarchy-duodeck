@@ -14,7 +14,8 @@ use std::time::Duration;
 
 use duodeck_core::bar;
 use duodeck_core::status::{
-    parse_battery, parse_bluetooth, parse_volume, parse_wifi, Status, WorkspaceLayout,
+    is_full_poll, parse_battery, parse_bluetooth, parse_volume, parse_wifi, Status,
+    WorkspaceLayout,
 };
 
 fn run(args: &[&str]) -> Option<String> {
@@ -146,8 +147,20 @@ pub fn spawn_status_watcher(interval: Duration, on_status: impl Fn(Status) + Sen
         .name("duodeck-status".into())
         .spawn(move || {
             let mut last: Option<Status> = None;
+            let mut cycle: u64 = 0;
             loop {
-                let now = gather();
+                // Full polls spawn ~8 CLI processes; run them every Nth
+                // cycle and refresh only the sysfs/file-backed fields on
+                // the cheap cycles in between.
+                let now = if is_full_poll(cycle) || last.is_none() {
+                    gather()
+                } else {
+                    let mut st = last.clone().unwrap_or_default();
+                    st.battery = read_battery();
+                    st.bar = read_bar_icons();
+                    st
+                };
+                cycle += 1;
                 if last.as_ref() != Some(&now) {
                     log::debug!("duodeck: status {:?}", now);
                     on_status(now.clone());
