@@ -330,7 +330,7 @@ pub fn deck_layout_opts(
                 ));
             }
 
-            let tile_max = (0.6768 - 0.508 - 0.01) * w;
+            let tile_max = (0.62 - 0.508 - 0.01) * w;
             strip_items.push((
                 StripItem::Tile,
                 Rect {
@@ -345,7 +345,7 @@ pub fn deck_layout_opts(
             // every slot narrower.
             let icons = options.bar_icons.min(MAX_ICONS);
             if icons > 0 {
-                let start = 0.6768 * w;
+                let start = 0.62 * w;
                 let end = 0.9894 * w;
                 let icon_gap = 0.0049 * w;
                 let icon_w = (end - start - (icons as f32 - 1.0) * icon_gap) / icons as f32;
@@ -787,6 +787,13 @@ mod tests {
             assert!(approx(r.w, r.h), "bar cell {}x{} not square", r.w, r.h);
             assert!(r.y + r.h <= 0.0104 * 600.0 + 0.0833 * 600.0 + 0.01);
         }
+        // Six across: neighboring squares at most touch, never overlap
+        // by more than a hair.
+        for pair in l.bar_icons.windows(2) {
+            let pitch = (pair[1].1.x + pair[1].1.w / 2.0)
+                - (pair[0].1.x + pair[0].1.w / 2.0);
+            assert!(pitch >= pair[0].1.w - 1.0, "pitch {} vs cell {}", pitch, pair[0].1.w);
+        }
     }
 
     #[test]
@@ -977,12 +984,12 @@ mod tests {
             600.0,
             DeckView::Pad,
             &DeckOptions {
-                tile_width: Some(120.0),
+                tile_width: Some(80.0),
                 ..opts(0, false, 6, 0)
             },
         );
         assert!(approx(tile(&narrow).w, 60.0));
-        assert!(approx(tile(&wide).w, 120.0));
+        assert!(approx(tile(&wide).w, 80.0));
         assert!(approx(icon_x(&narrow), icon_x(&wide)));
 
         let huge = deck_layout_opts(
