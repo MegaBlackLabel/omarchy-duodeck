@@ -145,8 +145,7 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                         Output::Key { code, pressed } => {
                             // Space on the base keymap stayed latched in the
                             // compositor's key state: fcitx repeated it forever
-                            // (the candidate list scrolled by itself). Emit it
-                            // through the one-key keymap like non-US chars.
+                            // (the candidate list scrolled by itself).
                             log::debug!("vk wire key {code} {}", if pressed { 1 } else { 0 });
                             vk.key(now_ms(start), code, if pressed { 1 } else { 0 });
                             let _ = conn.flush();
@@ -168,7 +167,7 @@ fn run(rx: Receiver<Command>, ready: &Sender<Result<()>>) -> Result<()> {
                         }
                         Output::Text(text) => {
                             for ch in text.chars() {
-                                if let Err(e) = emit_text_char(&conn, &vk, &base_keymap, start, ch)
+                                if let Err(e) = emit_text_char(&conn, &vk, start, ch)
                                 {
                                     log::warn!("failed to emit text character {ch:?}: {e:#}");
                                 }
@@ -204,7 +203,38 @@ fn build_base_keymap() -> Result<String> {
     )
     .ok_or_else(|| anyhow!("failed to compile base XKB keymap"))?;
 
-    Ok(keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1))
+    let text = keymap.get_as_string(xkb::KEYMAP_FORMAT_TEXT_V1);
+    Ok(add_symbol_keys(&text))
+}
+
+/// Adds the layout's non-US symbols (¥ £ •) to spare evdev keycodes
+/// 242/243/244 (xkb <I250>-<I252>) in the generated US keymap text, so
+/// they can be typed without per-character keymap switching (which races
+/// Hyprland's asynchronous keymap apply: rapid symbols all came out as
+/// the first one). Keys are numeric keysyms, matching what
+/// `utf32_to_keysym` produced for the old path (yen/sterling/U2022).
+fn add_symbol_keys(text: &str) -> String {
+    let Some(last) = text.rfind("};") else {
+        return text.to_string();
+    };
+    let Some(prev) = text[..last].rfind("};") else {
+        return text.to_string();
+    };
+    format!(
+        "{}    key <I250> {{[ 0xa5 ]}};\n    key <I251> {{[ 0xa3 ]}};\n    key <I252> {{[ 0x1002022 ]}};\n{}",
+        &text[..prev],
+        &text[prev..]
+    )
+}
+
+/// Evdev codes carrying ¥ (£ •) in the keymap from `add_symbol_keys`.
+fn symbol_keycode(ch: char) -> Option<u32> {
+    match ch {
+        '¥' => Some(242),
+        '£' => Some(243),
+        '•' => Some(244),
+        _ => None,
+    }
 }
 
 fn upload_keymap(conn: &Connection, vk: &ZwpVirtualKeyboardV1, keymap: &str) -> Result<()> {
@@ -230,35 +260,16 @@ fn upload_keymap(conn: &Connection, vk: &ZwpVirtualKeyboardV1, keymap: &str) -> 
 fn emit_text_char(
     conn: &Connection,
     vk: &ZwpVirtualKeyboardV1,
-    base_keymap: &str,
     start: Instant,
     ch: char,
 ) -> Result<()> {
-    let keysym = xkb::utf32_to_keysym(ch as u32);
-    let keysym_name = xkb::keysym_get_name(keysym);
-    let keymap = format!(
-        "xkb_keymap {{\n\
-xkb_keycodes \"(unnamed)\" {{ minimum = 8; maximum = 255; <I250> = 250; }};\n\
-xkb_types \"(unnamed)\" {{ include \"complete\" }};\n\
-xkb_compatibility \"(unnamed)\" {{ include \"complete\" }};\n\
-xkb_symbols \"(unnamed)\" {{ key <I250> {{[ {} ]}}; }};\n\
-}};\n",
-        keysym_name
-    );
-
-    upload_keymap(conn, vk, &keymap)?;
-    // Hyprland applies virtual-keyboard keymaps asynchronously (compiled
-    // off the event loop). Pressing before the one-key map lands types
-    // the PREVIOUS char (rapid ¥£• taps all came out as ¥ on device).
-    // Settle briefly on both sides so press/release and the restore land
-    // under the intended maps.
-    std::thread::sleep(std::time::Duration::from_millis(50));
-    vk.key(now_ms(start), 242, 1);
-    vk.key(now_ms(start), 242, 0);
+    let Some(code) = symbol_keycode(ch) else {
+        log::warn!("duodeck-vk: no keycode for char {ch:?}, skipping");
+        return Ok(());
+    };
+    vk.key(now_ms(start), code, 1);
+    vk.key(now_ms(start), code, 0);
     conn.flush()?;
-    std::thread::sleep(std::time::Duration::from_millis(30));
-    upload_keymap(conn, vk, base_keymap)?;
-
     Ok(())
 }
 
