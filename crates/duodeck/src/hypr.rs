@@ -310,6 +310,20 @@ pub fn covering_layer_above_duodeck(text: &str, monitor: &str) -> bool {
     names.iter().skip(ld + 1).any(|n| COVERING_NAMESPACES.contains(&n.as_str()))
 }
 
+/// True when an Omarchy keyboard panel (menu, bar popup) is mapped in the
+/// overlay level of `monitor`. The deck's Close button uses this to choose
+/// between Escape (dismiss the panel) and closing the focused window.
+pub fn panel_open(monitor: &str) -> bool {
+    let text = Command::new("hyprctl")
+        .arg("layers")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    parse_overlay_namespaces(&text, monitor)
+        .iter()
+        .any(|n| n == "omarchy-keyboard-panel" || n == "omarchy-keyboard-panel-dismiss")
+}
+
 /// Watches socket2 `openlayer` / `closelayer` and signals `on_need` when a
 /// covering overlay is above duodeck on `output`. Nothing is written to disk.
 pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + 'static) {

@@ -302,10 +302,16 @@ impl Keyboard {
                 let cmd = self.config.settings_command.clone();
                 self.run_on_main("settings", &cmd, None);
             }
-            // Close dismisses overlays (menus, panels, dialogs) via Escape.
-            // Window closing stays with the L1+B gamepad chord; the old
-            // window.close() dispatch did nothing for layer-shell panels.
-            RoundButton::Close => self.press_action(KeyAction::Named(Named::Escape), cx),
+            // Close dismisses an open panel/menu with Escape; with no
+            // panel up it closes the focused window. (A bare Escape
+            // never closes apps, and window.close() ignores panels.)
+            RoundButton::Close => {
+                if crate::hypr::panel_open("DSI-1") || crate::hypr::panel_open(&self.config.output) {
+                    self.press_action(KeyAction::Named(Named::Escape), cx)
+                } else {
+                    crate::hypr::dispatch("hl.dsp.window.close()");
+                }
+            }
             RoundButton::Mic => {
                 let cmd = self.expand(&self.config.mic_command, None);
                 crate::hypr::run_sh("mic", &cmd, None);
