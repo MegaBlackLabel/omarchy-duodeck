@@ -79,7 +79,7 @@ impl Default for PadConfig {
             tap_drag_hold_ms: 180,
             long_press_drag_ms: 800,
             menu_hold_ms: 350,
-            menu_hold_slop: 16.0,
+            menu_hold_slop: 24.0,
             swipe_step: 30.0,
             ghost_ms: 30,
             ghost_distance: 30.0,
@@ -101,7 +101,7 @@ impl PadConfig {
             tap_drag_hold_ms: c.tap_drag_hold_ms,
             long_press_drag_ms: c.long_press_drag_ms,
             menu_hold_ms: c.pad_menu_hold_ms,
-            menu_hold_slop: c.tap_slop * 2.0,
+            menu_hold_slop: c.tap_slop * 3.0,
             swipe_step: c.swipe_step,
             ghost_ms: c.ghost_ms,
             ghost_distance: c.ghost_distance,
@@ -755,6 +755,11 @@ impl Gesture {
         if self.drag_pending {
             return true;
         }
+        if self.menu_drag
+            || (!self.menu_dead && !self.scrolling && self.confirmed_count() == 2)
+        {
+            return true;
+        }
         !self.drag
             && !self.drag_happened
             && !self.multi
@@ -1304,6 +1309,20 @@ mod tests {
             "outs = {:?}",
             outs
         );
+    }
+
+    #[test]
+    fn menu_hold_keeps_hold_task_alive_until_disarmed() {
+        let mut g = Gesture::new(PadConfig::default());
+        assert!(g.down(1, 100.0, 100.0, 0).is_empty());
+        assert!(g.down(2, 200.0, 100.0, 10).is_empty());
+        // Promote the second finger without moving much.
+        let _ = g.motion(2, 202.0, 101.0, 50);
+        assert!(g.has_pending_tap_drag());
+        // A big slide engages scrolling and disarms the hold.
+        let _ = g.motion(1, 100.0, 160.0, 80);
+        let _ = g.motion(2, 202.0, 161.0, 81);
+        assert!(!g.has_pending_tap_drag());
     }
 
     #[test]
