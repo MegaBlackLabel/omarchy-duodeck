@@ -390,5 +390,181 @@ pub fn render_deck(k: &Keyboard) -> Div {
     }
 
 
+
+    root
+}
+
+/// Factory-reset confirmation panel, drawn as a direct child of the
+/// Render root (like the legend) so its text and fills paint on this
+/// GPUI build. Taps are routed by `reset_alert_hit` in deck_input.
+pub fn render_reset_alert(
+    k: &Keyboard,
+    deck: &duodeck_core::deck::DeckLayout,
+) -> Div {
+    let r = duodeck_core::deck::reset_alert_rects(deck.pad);
+    // Always present in the tree (offscreen when inactive): this GPUI
+    // build drops the first text/image elements of a fresh subtree.
+    let dy_off = if k.reset_alert { 0. } else { -2000. };
+    let family = SharedString::from(k.config.font_family.clone());
+    let weight = FontWeight(k.config.font_weight as f32);
+    let cr = k.config.corner_radius;
+    let mut root = div().absolute().left(px(0.)).top(px(0.)).size_full();
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(deck.pad.x))
+            .top(px(deck.pad.y + dy_off))
+            .w(px(deck.pad.w))
+            .h(px(deck.pad.h))
+            .rounded(px(cr * 2.0))
+            .bg(rgba(0x00000099)),
+    );
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(r.panel.x))
+            .top(px(r.panel.y + dy_off))
+            .w(px(r.panel.w))
+            .h(px(r.panel.h))
+            .rounded(px(cr * 2.0))
+            .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+            .border_1()
+            .border_color(rgba(0xe06c7580)),
+    );
+    // This GPUI build drops the first painting of each text element in
+    // a fresh subtree; emit each element twice (same color) so it
+    // paints on the same frame.
+    // Warning triangle as a text glyph (the Lucide SVG icon does not
+    // paint in this subtree on this GPUI build), duplicated like the
+    // text lines below.
+    for _dup in 0..2 {
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(r.panel.x + 24.))
+                .top(px(r.panel.y + 18. + dy_off))
+                .w(px(28.))
+                .h(px(28.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    div()
+                        .text_size(px(24.))
+                        .text_color(rgba(0xe06c75ff))
+                        .font_family(family.clone())
+                        .child("\u{25b2}"),
+                ),
+        );
+    }
+    let line = |top: f32, size: f32, color: u32, text: &str| {
+        div()
+            .absolute()
+            .left(px(r.panel.x + 24.))
+            .top(px(top))
+            .w(px(r.panel.w - 48.))
+            .h(px(size * 1.4))
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w(px(r.panel.w - 48.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(size))
+                            .text_color(rgba(color))
+                            .font_family(family.clone())
+                            .font_weight(weight)
+                            .child(SharedString::from(text.to_string())),
+                    ),
+            )
+            .child(
+                div()
+                    .absolute()
+                    .left(px(0.))
+                    .top(px(0.))
+                    .w(px(r.panel.w - 48.))
+                    .flex()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(size))
+                            .text_color(rgba(color))
+                            .font_family(family.clone())
+                            .font_weight(weight)
+                            .child(SharedString::from(text.to_string())),
+                    ),
+            )
+    };
+    let body_size = k.font_px() * 0.8;
+    let dy = body_size * 1.35;
+    let body_top = r.panel.y + 58. + dy_off;
+    root = root.child(line(
+        r.panel.y + 18. + dy_off,
+        22.,
+        k.theme.text.to_u32_rgba(),
+        "Factory reset",
+    ));
+    for (i, s) in [
+        "This deletes the unlock pattern and",
+        "restores lock settings to defaults.",
+        "Your files and apps are kept.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        root = root.child(line(
+            body_top + dy * i as f32,
+            body_size,
+            k.theme.text.to_u32_rgba(),
+            s,
+        ));
+    }
+    for (i, s) in [
+        "Warning: after reset, the next lock",
+        "will let anyone holding the device",
+        "set a new pattern. Only reset when",
+        "you are sure.",
+    ]
+    .iter()
+    .enumerate()
+    {
+        root = root.child(line(
+            body_top + dy * 3. + 14. + dy * i as f32,
+            body_size,
+            0xe06c75ff,
+            s,
+        ));
+    }
+    for (rect, label, bg, fg) in [
+        (
+            r.cancel,
+            "Cancel",
+            k.theme.key_fill.to_u32_rgba(),
+            k.theme.text.to_u32_rgba(),
+        ),
+        (r.confirm, "Reset", 0xe06c75ff, 0xffffffff),
+    ] {
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y + dy_off))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(cr))
+                .bg(rgba(bg))
+                .text_size(px(k.font_px()))
+                .font_family(family.clone())
+                .text_color(rgba(fg))
+                .child(label),
+        );
+    }
     root
 }

@@ -90,6 +90,7 @@ pub struct Keyboard {
     pub status: duodeck_core::status::Status,
     pub font_scale: f32,
     pub visibility: Visibility,
+    pub reset_alert: bool,
     keys_height: f32,
     keys_mode: Option<Mode>,
     theme_watcher: ThemeWatcher,
@@ -182,6 +183,7 @@ impl Keyboard {
             status: Default::default(),
             font_scale,
             visibility: Visibility::Shown,
+            reset_alert: false,
             keys_height: 0.0,
             keys_mode: None,
             theme_watcher: ThemeWatcher::new(duodeck_core::theme::theme_dir()),
@@ -291,6 +293,34 @@ impl Keyboard {
             });
         });
         k._tasks.push(pins_task);
+
+        // Factory-reset confirmation request: Duo Settings touches a flag
+        // file; show the deck's reset alert when it appears.
+        let reset_flag = {
+            let home = std::env::var_os("HOME")
+                .map(std::path::PathBuf::from)
+                .unwrap_or_default();
+            let dir = home.join(".local/state/duodeck");
+            let _ = std::fs::create_dir_all(&dir);
+            dir.join("reset-alert.request")
+        };
+        let reset_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(1000))
+                .await;
+            if reset_flag.exists() {
+                let _ = std::fs::remove_file(&reset_flag);
+                let _ = this.update(cx, |this, cx| {
+                    if !this.reset_alert {
+                        this.reset_alert = true;
+                        this.visibility = this.visibility.show();
+                        this.set_visibility(this.visibility, cx);
+                        cx.notify();
+                    }
+                });
+            }
+        });
+        k._tasks.push(reset_task);
 
         // SIGUSR1 shows the deck, SIGUSR2 hides it (wvkbd convention). The
         // handler only records the signal; the surface is touched here.

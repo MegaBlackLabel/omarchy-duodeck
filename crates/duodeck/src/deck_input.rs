@@ -18,6 +18,27 @@ impl Keyboard {
         let Some(deck) = self.deck.clone() else {
             return;
         };
+        if self.reset_alert {
+            self.pad_fingers.insert(id, PadTarget::Ignored);
+            let rects = duodeck_core::deck::reset_alert_rects(deck.pad);
+            match duodeck_core::deck::reset_alert_hit(&rects, x, y) {
+                Some(duodeck_core::deck::ResetHit::Confirm) => {
+                    self.reset_alert = false;
+                    self.run_on_main(
+                        "factory-reset",
+                        "duo-factory-reset --settings --yes",
+                        None,
+                    );
+                    cx.notify();
+                }
+                Some(duodeck_core::deck::ResetHit::Cancel) => {
+                    self.reset_alert = false;
+                    cx.notify();
+                }
+                None => {}
+            }
+            return;
+        }
         if !self.composing() && self.post_space_hint() && deck.strip.contains(x, y) {
             self.pad_fingers.insert(id, PadTarget::Ignored);
             return;

@@ -490,6 +490,60 @@ pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
     DeckHit::None
 }
 
+/// Rects for the factory-reset confirmation alert drawn over the pad.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ResetAlertRects {
+    pub panel: Rect,
+    pub cancel: Rect,
+    pub confirm: Rect,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResetHit {
+    Cancel,
+    Confirm,
+}
+
+pub fn reset_alert_rects(pad: Rect) -> ResetAlertRects {
+    let pw = (pad.w * 0.8).min(560.0);
+    let ph = pad.h * 0.72;
+    let panel = Rect {
+        x: pad.x + (pad.w - pw) / 2.0,
+        y: pad.y + (pad.h - ph) / 2.0,
+        w: pw,
+        h: ph,
+    };
+    let gap = 0.012 * pad.w;
+    let bw = (pw - gap * 3.0) / 2.0;
+    let bh = pad.h * 0.15;
+    let by = panel.y + panel.h - gap - bh;
+    ResetAlertRects {
+        panel,
+        cancel: Rect {
+            x: panel.x + gap,
+            y: by,
+            w: bw,
+            h: bh,
+        },
+        confirm: Rect {
+            x: panel.x + gap * 2.0 + bw,
+            y: by,
+            w: bw,
+            h: bh,
+        },
+    }
+}
+
+pub fn reset_alert_hit(r: &ResetAlertRects, x: f32, y: f32) -> Option<ResetHit> {
+    if r.confirm.contains(x, y) {
+        Some(ResetHit::Confirm)
+    } else if r.cancel.contains(x, y) {
+        Some(ResetHit::Cancel)
+    } else {
+        None
+    }
+}
+
 pub fn key_row_height(l: &DeckLayout) -> Option<f32> {
     l.keys.map(|k| k.h / 4.0)
 }
@@ -780,6 +834,37 @@ mod tests {
                 "{view:?} pad tab center",
             );
         }
+    }
+
+    #[test]
+    fn reset_alert_rects_sit_centered_in_the_pad_with_confirm_right() {
+        let pad = deck_layout(800.0, 600.0, DeckView::Pad).pad;
+        let r = reset_alert_rects(pad);
+
+        assert!(approx(r.panel.x + r.panel.w / 2.0, pad.x + pad.w / 2.0));
+        assert!(approx(r.panel.y + r.panel.h / 2.0, pad.y + pad.h / 2.0));
+        assert!(r.panel.x >= pad.x && r.panel.y >= pad.y);
+        assert!(r.panel.x + r.panel.w <= pad.x + pad.w + 0.5);
+        assert!(r.panel.y + r.panel.h <= pad.y + pad.h + 0.5);
+
+        for b in [r.cancel, r.confirm] {
+            assert!(b.x >= r.panel.x && b.y >= r.panel.y);
+            assert!(b.x + b.w <= r.panel.x + r.panel.w + 0.5);
+            assert!(b.y + b.h <= r.panel.y + r.panel.h + 0.5);
+        }
+        assert!(r.cancel.x + r.cancel.w <= r.confirm.x + 0.5);
+        assert!(approx(r.cancel.w, r.confirm.w));
+        assert!(approx(r.cancel.h, r.confirm.h));
+
+        assert_eq!(
+            reset_alert_hit(&r, r.cancel.x + r.cancel.w / 2.0, r.cancel.y + r.cancel.h / 2.0),
+            Some(ResetHit::Cancel)
+        );
+        assert_eq!(
+            reset_alert_hit(&r, r.confirm.x + r.confirm.w / 2.0, r.confirm.y + r.confirm.h / 2.0),
+            Some(ResetHit::Confirm)
+        );
+        assert_eq!(reset_alert_hit(&r, pad.x + 4.0, pad.y + 4.0), None);
     }
 
 

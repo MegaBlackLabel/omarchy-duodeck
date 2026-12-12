@@ -230,7 +230,11 @@ impl Render for crate::keyboard::Keyboard {
                 return with_mouse(root.child(crate::legend_view::render(self, layer)), cx);
             }
             let deck = crate::deck_view::render_deck(self);
-            return with_mouse(root.child(deck), cx);
+            let mut root = root.child(deck);
+            if let Some(d) = &self.deck {
+                root = root.child(crate::deck_view::render_reset_alert(self, d));
+            }
+            return with_mouse(root, cx);
         }
 
         if self.mode == crate::keyboard::Mode::Pad {
