@@ -32,6 +32,7 @@ fn main() {
     let theme = duodeck_core::theme::load_theme();
 
     application().run(move |cx: &mut App| {
+        gpui_kit::init(cx);
         let touches: Rc<RefCell<VecDeque<gpui_linux::raw_touch::RawTouch>>> =
             Rc::new(RefCell::new(VecDeque::new()));
         let (touch_tx, touch_rx) = async_channel::unbounded::<()>();
@@ -125,6 +126,6 @@ fn main() {
                 })
             },
         )
-        .expect("failed to open duodeck window");
+        .detach_and_log_err(cx);
     });
 }

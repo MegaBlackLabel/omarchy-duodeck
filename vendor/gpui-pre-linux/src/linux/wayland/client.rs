@@ -18,9 +18,8 @@ use calloop::{
     timer::{TimeoutAction, Timer},
 };
 use calloop_wayland_source::WaylandSource;
-use collections::HashMap;
 use filedescriptor::Pipe;
-use gpui_util::ResultExt as _;
+use gpui_util::{ResultExt as _, collections::FxHashMap};
 use http_client::Url;
 use smallvec::SmallVec;
 use wayland_backend::client::ObjectId;
@@ -371,12 +370,12 @@ pub(crate) struct WaylandClientState {
     // Surface for each in-flight touch, keyed by touch id. Only `Down` carries
     // the surface, so we remember it to route later Motion/Up events to the
     // window under that finger.
-    touch_surfaces: HashMap<u64, ObjectId>,
+    touch_surfaces: FxHashMap<u64, ObjectId>,
     // Last known position for each in-flight touch, keyed by touch id. The
     // recognizer resolves a tap from the *release* event's position, and
     // wl_touch `Up` carries no coordinates, so we replay the finger's last
     // reported position on release.
-    touch_positions: HashMap<u64, Point<Pixels>>,
+    touch_positions: FxHashMap<u64, Point<Pixels>>,
     cursor_shape_device: Option<wp_cursor_shape_device_v1::WpCursorShapeDeviceV1>,
     data_device: Option<wl_data_device::WlDataDevice>,
     primary_selection: Option<zwp_primary_selection_device_v1::ZwpPrimarySelectionDeviceV1>,
@@ -386,15 +385,15 @@ pub(crate) struct WaylandClientState {
     composing: bool,
     last_ime_cursor_rectangle: Option<ImeCursorRectangle>,
     // Surface to Window mapping
-    windows: HashMap<ObjectId, WaylandWindowStatePtr>,
+    windows: FxHashMap<ObjectId, WaylandWindowStatePtr>,
     // Output to scale mapping
-    outputs: HashMap<ObjectId, Output>,
+    outputs: FxHashMap<ObjectId, Output>,
     // Kept after each `done`, since outputs only resend the properties that
     // changed before the next one.
-    in_progress_outputs: HashMap<ObjectId, InProgressOutput>,
-    wl_outputs: HashMap<ObjectId, wl_output::WlOutput>,
+    in_progress_outputs: FxHashMap<ObjectId, InProgressOutput>,
+    wl_outputs: FxHashMap<ObjectId, wl_output::WlOutput>,
     // Registry global names of the outputs, for `global_remove`.
-    output_globals: HashMap<u32, ObjectId>,
+    output_globals: FxHashMap<u32, ObjectId>,
     keyboard_layout: LinuxKeyboardLayout,
     keymap_state: Option<xkb::State>,
     compose_state: Option<xkb::compose::State>,
@@ -1011,10 +1010,10 @@ impl WaylandConnection {
 
         let mut seat: Option<wl_seat::WlSeat> = None;
         #[allow(clippy::mutable_key_type)]
-        let mut in_progress_outputs = HashMap::default();
+        let mut in_progress_outputs = FxHashMap::default();
         #[allow(clippy::mutable_key_type)]
-        let mut wl_outputs: HashMap<ObjectId, wl_output::WlOutput> = HashMap::default();
-        let mut output_globals: HashMap<u32, ObjectId> = HashMap::default();
+        let mut wl_outputs: FxHashMap<ObjectId, wl_output::WlOutput> = FxHashMap::default();
+        let mut output_globals: FxHashMap<u32, ObjectId> = FxHashMap::default();
         globals.contents().with_list(|list| -> anyhow::Result<()> {
             for global in list {
                 match &global.interface[..] {
@@ -1081,8 +1080,8 @@ impl WaylandConnection {
             wl_pointer: None,
             wl_keyboard: None,
             wl_touch: None,
-            touch_surfaces: HashMap::default(),
-            touch_positions: HashMap::default(),
+            touch_surfaces: FxHashMap::default(),
+            touch_positions: FxHashMap::default(),
             pinch_gesture: None,
             pinch_scale: 1.0,
             cursor_shape_device: None,
@@ -1093,11 +1092,11 @@ impl WaylandConnection {
             ime_pre_edit: None,
             composing: false,
             last_ime_cursor_rectangle: None,
-            outputs: HashMap::default(),
+            outputs: FxHashMap::default(),
             in_progress_outputs,
             output_globals,
             wl_outputs,
-            windows: HashMap::default(),
+            windows: FxHashMap::default(),
             common,
             keyboard_layout: LinuxKeyboardLayout::new(UNKNOWN_KEYBOARD_LAYOUT_NAME),
             keymap_state: None,
