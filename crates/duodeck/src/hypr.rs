@@ -338,6 +338,24 @@ pub fn panel_open(monitor: &str) -> bool {
     overlay_has_panel(&parse_overlay_namespaces(&text, monitor))
 }
 
+/// True when notification cards are mapped in the overlay level of
+/// `monitor` (in layers text). Escape does not dismiss them; the
+/// shell IPC `notifications dismissAll` does.
+pub fn notifications_open_in(text: &str, monitor: &str) -> bool {
+    parse_overlay_namespaces(text, monitor)
+        .iter()
+        .any(|n| n == "omarchy-notifications")
+}
+
+pub fn notifications_open(monitor: &str) -> bool {
+    let text = Command::new("hyprctl")
+        .arg("layers")
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default();
+    notifications_open_in(&text, monitor)
+}
+
 /// Watches socket2 `openlayer` / `closelayer` and signals `on_need` when a
 /// covering overlay is above duodeck on `output`. Nothing is written to disk.
 pub fn spawn_layer_restack_watcher(output: String, on_need: impl Fn() + Send + 'static) {
@@ -515,5 +533,12 @@ Monitor DP-1:
         );
         assert!(!overlay_has_panel(&chrome));
         assert!(!overlay_has_panel(&[]));
+    }
+
+    #[test]
+    fn notifications_open_detects_cards() {
+        assert!(notifications_open_in(LAYERS, "DP-1"));
+        assert!(!notifications_open_in(LAYERS, "DSI-1"));
+        assert!(!notifications_open_in("", "DP-1"));
     }
 }
