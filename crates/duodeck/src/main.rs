@@ -31,8 +31,13 @@ fn main() {
     let config = duodeck_core::config::load();
     let theme = duodeck_core::theme::load_theme();
 
-    application().run(move |cx: &mut App| {
+    application().with_assets(gpui_kit::assets::AllAssets).run(move |cx: &mut App| {
         gpui_kit::init(cx);
+        gpui_kit::component::theme::Theme::change(
+            gpui_kit::component::theme::ThemeMode::Dark,
+            None,
+            cx,
+        );
         let touches: Rc<RefCell<VecDeque<gpui_linux::raw_touch::RawTouch>>> =
             Rc::new(RefCell::new(VecDeque::new()));
         let (touch_tx, touch_rx) = async_channel::unbounded::<()>();

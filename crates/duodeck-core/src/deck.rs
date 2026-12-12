@@ -52,10 +52,7 @@ impl StripItem {
 pub enum RoundButton {
     Mic,
     Settings,
-    Keyboard,
     Close,
-    /// Top-right button in the keys view: switches to the pad view.
-    ToPad,
 }
 
 impl RoundButton {
@@ -63,19 +60,16 @@ impl RoundButton {
         match self {
             RoundButton::Mic => "\u{f036c}",
             RoundButton::Settings => "\u{f0493}",
-            RoundButton::Keyboard => "\u{f030c}",
             RoundButton::Close => "\u{f0156}",
-            RoundButton::ToPad => "\u{f07f8}",
         }
     }
 
     /// Optical horizontal correction in ems (fractions of the rendered
-    /// glyph size). The gear and keyboard Nerd Font glyphs draw their ink
-    /// right of the advance-box center, so they shift slightly left.
+    /// glyph size). The gear Nerd Font glyph draws its ink right of the
+    /// advance-box center, so it shifts slightly left.
     pub fn optical_dx_em(self) -> f32 {
         match self {
             RoundButton::Settings => -0.10,
-            RoundButton::Keyboard => -0.12,
             _ => 0.0,
         }
     }
@@ -171,6 +165,9 @@ pub struct DeckLayout {
     pub pad: Rect,
     pub rounds: Vec<(RoundButton, Rect)>,
     pub tiles: Vec<(Tile, Rect)>,
+    /// Keys/Pad mode tabs `(keys tab, pad tab)`: at the strip's right end
+    /// in the keys view, above the Close round in the pad view.
+    pub mode_tabs: (Rect, Rect),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +178,7 @@ pub enum DeckHit {
     Keys,
     Pad,
     Round(RoundButton),
+    ModeTab(DeckView),
     Tile(Tile),
     None,
 }
@@ -271,11 +269,19 @@ pub fn deck_layout_opts(
                     RoundButton::Close,
                     centered_square(0.9248 * w, 0.9115 * h, d),
                 ),
-                (
-                    RoundButton::ToPad,
-                    centered_square(0.9395 * w, strip.y + strip.h / 2.0, strip.h),
-                ),
             ];
+
+            // Mode tabs hug the strip's right end: two strip-height
+            // squares, pad tab where the old ToPad round sat.
+            let tab_gap = 0.006 * w;
+            let pad_tab = centered_square(0.9395 * w, strip.y + strip.h / 2.0, strip.h);
+            let keys_tab = Rect {
+                x: pad_tab.x - tab_gap - strip.h,
+                y: strip.y,
+                w: strip.h,
+                h: strip.h,
+            };
+            let mode_tabs = (keys_tab, pad_tab);
 
             DeckLayout {
                 view,
@@ -289,6 +295,7 @@ pub fn deck_layout_opts(
                 pad,
                 rounds,
                 tiles,
+                mode_tabs,
             }
         }
         DeckView::Pad => {
@@ -398,14 +405,27 @@ pub fn deck_layout_opts(
                     centered_square(0.0732 * w, 0.9115 * h, d),
                 ),
                 (
-                    RoundButton::Keyboard,
-                    centered_square(0.9248 * w, 0.7487 * h, d),
-                ),
-                (
                     RoundButton::Close,
                     centered_square(0.9248 * w, 0.9115 * h, d),
                 ),
             ];
+
+            // Mode tabs sit in the right column where the keyboard round
+            // used to be, right-aligned with the Close round below.
+            let tab_gap = 0.006 * w;
+            let pad_tab = Rect {
+                x: 0.9248 * w + d / 2.0 - strip.h,
+                y: 0.7487 * h - strip.h / 2.0,
+                w: strip.h,
+                h: strip.h,
+            };
+            let keys_tab = Rect {
+                x: pad_tab.x - tab_gap - strip.h,
+                y: pad_tab.y,
+                w: strip.h,
+                h: strip.h,
+            };
+            let mode_tabs = (keys_tab, pad_tab);
 
             // Bottom-centre row: pinned apps, centred as a group.
             let pinned = options.pinned.min(MAX_PINNED);
@@ -442,12 +462,19 @@ pub fn deck_layout_opts(
                 pad,
                 rounds,
                 tiles,
+                mode_tabs,
             }
         }
     }
 }
 
 pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
+    if l.mode_tabs.0.contains(x, y) {
+        return DeckHit::ModeTab(DeckView::Keys);
+    }
+    if l.mode_tabs.1.contains(x, y) {
+        return DeckHit::ModeTab(DeckView::Pad);
+    }
     for (btn, r) in &l.rounds {
         if r.contains(x, y) {
             return DeckHit::Round(*btn);
@@ -540,14 +567,12 @@ mod tests {
 
     #[test]
     fn round_button_optical_offsets() {
-        // Measured on device: gear/keyboard ink sits ~0.10-0.12em right of
-        // center inside these Nerd Font glyphs; the rest are centered.
+        // Measured on device: the gear ink sits ~0.10em right of
+        // center inside its Nerd Font glyph; the rest are centered.
         let near = |a: f32, b: f32| (a - b).abs() < 0.005;
         assert!(near(RoundButton::Settings.optical_dx_em(), -0.10));
-        assert!(near(RoundButton::Keyboard.optical_dx_em(), -0.12));
         assert!(near(RoundButton::Mic.optical_dx_em(), 0.0));
         assert!(near(RoundButton::Close.optical_dx_em(), 0.0));
-        assert!(near(RoundButton::ToPad.optical_dx_em(), 0.0));
     }
 
     #[test]
@@ -725,44 +750,66 @@ mod tests {
 
 
     #[test]
-    fn keys_view_hides_the_keyboard_round_and_puts_a_close_at_top_right() {
+    fn keys_view_mode_tabs_sit_at_the_strip_right() {
         let l = deck_layout(800.0, 600.0, DeckView::Keys);
-
         assert!(
-            l.rounds.iter().all(|(b, _)| *b != RoundButton::Keyboard),
-            "keys view must not show the keyboard round"
+            l.rounds.iter().all(|(b, _)| matches!(
+                b,
+                RoundButton::Mic | RoundButton::Settings | RoundButton::Close
+            )),
+            "keys view rounds are Mic/Settings/Close only (mode switch is the tabs)"
         );
-
-        let to_pad = round(&l, RoundButton::ToPad);
+        let (keys_tab, pad_tab) = l.mode_tabs;
         assert!(
-            to_pad.x + to_pad.w > 760.0,
-            "top-right close should hug the right edge, x={}",
-            to_pad.x
+            pad_tab.x + pad_tab.w > 760.0,
+            "tabs should hug the right edge, x={}",
+            pad_tab.x
         );
-        assert!(to_pad.y < 60.0, "top-right close should sit in the strip");
+        assert!(pad_tab.y < 60.0, "tabs should sit in the strip");
+        assert!(approx(keys_tab.w, pad_tab.w));
+        assert!(approx(keys_tab.h, pad_tab.h));
+        assert!(
+            keys_tab.x + keys_tab.w <= pad_tab.x + 0.5,
+            "keys tab sits left of pad tab"
+        );
     }
 
     #[test]
-    fn pad_view_puts_the_keyboard_button_above_close() {
+    fn pad_view_mode_tabs_sit_above_close() {
         let l = deck_layout(800.0, 600.0, DeckView::Pad);
-        let kbd = round(&l, RoundButton::Keyboard);
+        let (_, pad_tab) = l.mode_tabs;
         let close = round(&l, RoundButton::Close);
 
         assert!(
-            kbd.y + kbd.h <= close.y + 0.5,
-            "keyboard bottom {} should end before close y {}",
-            kbd.y + kbd.h,
+            pad_tab.y + pad_tab.h <= close.y + 0.5,
+            "tabs bottom {} should end before close y {}",
+            pad_tab.y + pad_tab.h,
             close.y
         );
-        assert!(approx(kbd.x, close.x), "both buttons share the right column");
+        assert!(
+            approx(pad_tab.x + pad_tab.w, close.x + close.w),
+            "tabs right edge should align with the close round"
+        );
     }
 
     #[test]
-    fn to_pad_button_uses_the_trackpad_glyph() {
-        // Nerd Fonts 3.5.1 `nf-md-trackpad` (U+F07F8), the closest trackpad
-        // glyph the Omarchy icon fonts ship (Lucide is not in Nerd Fonts).
-        assert_eq!(RoundButton::ToPad.label(), "\u{f07f8}");
+    fn mode_tabs_hit_in_both_views() {
+        for view in [DeckView::Keys, DeckView::Pad] {
+            let l = deck_layout(800.0, 600.0, view);
+            let (keys_tab, pad_tab) = l.mode_tabs;
+            assert_eq!(
+                deck_hit(&l, keys_tab.x + keys_tab.w / 2.0, keys_tab.y + keys_tab.h / 2.0),
+                DeckHit::ModeTab(DeckView::Keys),
+                "{view:?} keys tab center",
+            );
+            assert_eq!(
+                deck_hit(&l, pad_tab.x + pad_tab.w / 2.0, pad_tab.y + pad_tab.h / 2.0),
+                DeckHit::ModeTab(DeckView::Pad),
+                "{view:?} pad tab center",
+            );
+        }
     }
+
 
     #[test]
     fn tile_button_width_follows_its_label() {

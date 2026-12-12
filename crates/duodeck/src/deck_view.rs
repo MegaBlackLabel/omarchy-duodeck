@@ -4,21 +4,12 @@ use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
 use duodeck_core::apps;
-use duodeck_core::deck::{deck_hint, DeckView, RoundButton, StripItem, Tile};
+use duodeck_core::deck::{deck_hint, DeckView, StripItem, Tile};
 use duodeck_core::status::Tone;
 
 use crate::keyboard::Keyboard;
 use crate::render::{candidate_strip, key_element};
-
-/// Shortens a name to what its row can show, with an ellipsis.
-fn fit(name: &str, max_chars: usize) -> String {
-    if name.chars().count() <= max_chars {
-        return name.to_string();
-    }
-    let mut out: String = name.chars().take(max_chars.saturating_sub(1)).collect();
-    out.push('\u{2026}');
-    out
-}
+use gpui_kit::component::Sizable as _;
 
 fn tone_color(k: &Keyboard, tone: Tone) -> u32 {
     match tone {
@@ -269,15 +260,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
 
     // 4. Round buttons.
     for (btn, rect) in &deck.rounds {
-        // While converting, the bar is candidates only: the top-right
-        // trackpad chip used to sit on top of the last cells.
-        if (composing || k.post_space_hint()) && *btn == RoundButton::ToPad {
-            continue;
-        }
-        let fg = match btn {
-            RoundButton::Keyboard | RoundButton::ToPad => k.theme.accent.to_u32_rgba(),
-            _ => k.theme.text.to_u32_rgba(),
-        };
+        let fg = k.theme.text.to_u32_rgba();
         let el = div()
             .absolute()
             .left(px(rect.x))
@@ -310,6 +293,52 @@ pub fn render_deck(k: &Keyboard) -> Div {
                     ),
             );
         root = root.child(el);
+    }
+
+    // 5. Keys/Pad mode tabs (GPUI-Kit TabBar visuals; taps are routed by
+    // deck_hit to DeckHit::ModeTab, like every other deck control).
+    {
+        let (keys_rect, pad_rect) = deck.mode_tabs;
+        let x = keys_rect.x;
+        let y = keys_rect.y;
+        let w = (pad_rect.x + pad_rect.w) - x;
+        let h = keys_rect.h.max(pad_rect.h);
+        let selected = if deck.view == DeckView::Keys { 0 } else { 1 };
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(x))
+                .top(px(y))
+                .w(px(w))
+                .h(px(h))
+                .flex()
+                .items_center()
+                .justify_end()
+                .text_color(rgba(k.theme.text.to_u32_rgba()))
+                .child(
+                    gpui_kit::component::tab::TabBar::new("deck-mode")
+                        .underline()
+                        .large()
+                        .selected_index(selected)
+                        .on_click(|_, _, _| {})
+                        .child(
+                            gpui_kit::component::tab::Tab::new().icon(
+                                gpui_kit::component::Icon::new(
+                                    gpui_kit::assets::IconName::Keyboard,
+                                )
+                                .text_color(rgba(k.theme.text.to_u32_rgba())),
+                            ),
+                        )
+                        .child(
+                            gpui_kit::component::tab::Tab::new().icon(
+                                gpui_kit::component::Icon::new(
+                                    gpui_kit::assets::IconName::Mouse,
+                                )
+                                .text_color(rgba(k.theme.text.to_u32_rgba())),
+                            ),
+                        ),
+                ),
+        );
     }
 
 

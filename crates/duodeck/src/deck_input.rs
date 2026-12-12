@@ -5,7 +5,7 @@
 use gpui::Context;
 use duodeck_core::apps::{self, AppEntry};
 use duodeck_core::bar;
-use duodeck_core::deck::{deck_hit, DeckHit, RoundButton, StripItem, Tile};
+use duodeck_core::deck::{deck_hit, DeckHit, DeckView, RoundButton, StripItem, Tile};
 use duodeck_core::keys::{Modifier, Named};
 use duodeck_core::trackpad::{Flick, PointerOut};
 use duodeck_core::layout::KeyAction;
@@ -44,16 +44,15 @@ impl Keyboard {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
                 self.strip_action(item, cx);
             }
-            DeckHit::Round(RoundButton::ToPad) => {
+            DeckHit::ModeTab(view) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
-                self.set_mode(Mode::Pad, cx);
-            }
-            DeckHit::Round(RoundButton::Keyboard) => {
-                let next = match self.mode {
-                    Mode::Keys => Mode::Pad,
-                    Mode::Pad => Mode::Keys,
+                let next = match view {
+                    DeckView::Keys => Mode::Keys,
+                    DeckView::Pad => Mode::Pad,
                 };
-                self.set_mode(next, cx);
+                if self.mode != next {
+                    self.set_mode(next, cx);
+                }
             }
             DeckHit::Round(b) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
@@ -273,7 +272,6 @@ impl Keyboard {
                 let cmd = self.expand(&self.config.mic_command, None);
                 crate::hypr::run_sh("mic", &cmd, None);
             }
-            RoundButton::Keyboard | RoundButton::ToPad => {}
         }
     }
 
