@@ -4,8 +4,9 @@
 //!
 //! The pad view used to draw a hard-coded set (display, Bluetooth, Wi-Fi,
 //! volume, battery). The owner wants the deck to show whatever the top bar's
-//! right section really holds, minus the tray drawer and the camera (its bar
-//! widget only exists while a camera is being tuned), capped at six icons.
+//! right section really holds, minus the tray drawer, the camera (its bar
+//! widget only exists while a camera is being tuned) and tailscale (no
+//! glyph or panel; rendered as a dead fallback gear), capped at six icons.
 //! Parsing lives here; the app decides visibility of mv7plus/keyboard-layout
 //! by probing the machine (see `status_watch`).
 
@@ -48,9 +49,11 @@ pub fn parse_right(json: &str) -> Result<Vec<String>, String> {
 }
 
 /// Whether the deck never mirrors the widget: the tray drawer is a chevron,
-/// and the camera widget only appears while a camera is active.
-pub fn is_drawer_or_camera(id: &str) -> bool {
-    matches!(id, "omarchy.tray" | "omarchy.camera")
+/// the camera widget only appears while a camera is active, and tailscale
+/// has neither a glyph nor a panel here (it rendered as the fallback gear
+/// and did nothing on tap).
+pub fn is_never_mirrored(id: &str) -> bool {
+    matches!(id, "omarchy.tray" | "omarchy.camera" | "omarchy.tailscale")
 }
 
 /// Applies the per-widget visibility probe, then keeps the rightmost `max`
@@ -58,7 +61,7 @@ pub fn is_drawer_or_camera(id: &str) -> bool {
 pub fn visible_ids(all: &[String], hidden: &dyn Fn(&str) -> bool, max: usize) -> Vec<String> {
     let mut ids: Vec<String> = all
         .iter()
-        .filter(|id| !is_drawer_or_camera(id) && !hidden(id))
+        .filter(|id| !is_never_mirrored(id) && !hidden(id))
         .cloned()
         .collect();
     if ids.len() > max {
@@ -228,5 +231,19 @@ mod tests {
         assert!(sub_label("omarchy.power", Some((87, false))).is_some());
         assert_eq!(sub_label("omarchy.audio", Some((87, false))), None);
         assert_eq!(sub_label("omarchy.power", None), None);
+    }
+
+    #[test]
+    fn selection_drops_tailscale() {
+        // Tailscale has neither a glyph nor a panel here: it rendered as a
+        // fallback gear (same glyph as the Settings round button) and did
+        // nothing on tap. The owner asked for it to be removed.
+        let all = vec![
+            "omarchy.tailscale".to_string(),
+            "omarchy.agents".to_string(),
+            "omarchy.power".to_string(),
+        ];
+        let ids = visible_ids(&all, &|_| false, MAX_ICONS);
+        assert_eq!(ids, vec!["omarchy.agents", "omarchy.power"]);
     }
 }
