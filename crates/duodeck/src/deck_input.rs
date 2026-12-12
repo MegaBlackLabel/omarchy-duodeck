@@ -313,7 +313,7 @@ impl Keyboard {
                 {
                     crate::hypr::run_sh(
                         "dismiss-notifications",
-                        "omarchy-shell notifications dismissAll",
+                        "omarchy-shell notifications dismissOne",
                         None,
                     )
                 } else if crate::hypr::panel_open("DSI-1")
