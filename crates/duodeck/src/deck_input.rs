@@ -31,11 +31,6 @@ impl Keyboard {
         match deck_hit(&deck, x, y) {
             DeckHit::Keys => self.on_down(id, x, y, cx),
             DeckHit::Pad => {
-                if self.picker.is_some() {
-                    // The picker covers the trackpad: gaps swallow the touch.
-                    self.pad_fingers.insert(id, PadTarget::Ignored);
-                    return;
-                }
                 self.pad_fingers.insert(id, PadTarget::Surface);
                 self.gesture.set_flick(self.composing());
                 let t = self.now_ms();
@@ -71,43 +66,6 @@ impl Keyboard {
             DeckHit::Tile(t) => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
                 self.tile_action(t);
-            }
-            DeckHit::Unpin(index) => {
-                self.pad_fingers.insert(id, PadTarget::Ignored);
-                if index < self.pinned.len() {
-                    self.pinned.remove(index);
-                    crate::app_store::save_pinned(&self.pinned);
-                    self.refresh_deck();
-                }
-            }
-            DeckHit::App(index) => {
-                self.pad_fingers.insert(id, PadTarget::Ignored);
-                if let Some(entry) = self.page_app(index).cloned() {
-                    self.launch_app(&entry);
-                    self.picker = None;
-                    self.refresh_deck();
-                }
-            }
-            DeckHit::AppPin(index) => {
-                self.pad_fingers.insert(id, PadTarget::Ignored);
-                if let Some(id) = self.page_app(index).map(|entry| entry.id.clone()) {
-                    self.toggle_pin(&id);
-                }
-            }
-            DeckHit::PagePrev => {
-                self.pad_fingers.insert(id, PadTarget::Ignored);
-                if let Some(page) = self.picker {
-                    self.picker = Some(page.saturating_sub(1));
-                    self.refresh_deck();
-                }
-            }
-            DeckHit::PageNext => {
-                self.pad_fingers.insert(id, PadTarget::Ignored);
-                if let Some(page) = self.picker {
-                    let last = self.picker_pages().saturating_sub(1);
-                    self.picker = Some((page + 1).min(last));
-                    self.refresh_deck();
-                }
             }
             DeckHit::StripEmpty | DeckHit::None => {
                 self.pad_fingers.insert(id, PadTarget::Ignored);
@@ -279,18 +237,6 @@ impl Keyboard {
         }
     }
 
-    fn toggle_pin(&mut self, id: &str) {
-        if apps::toggle_pinned(&mut self.pinned, id) {
-            crate::app_store::save_pinned(&self.pinned);
-            self.refresh_deck();
-        } else {
-            log::info!(
-                "duodeck: pinned list is full ({}), {id} not added",
-                apps::MAX_PINNED
-            );
-        }
-    }
-
     fn launch_app(&mut self, entry: &AppEntry) {
         let cmd = apps::launch(entry, &self.config.terminal_command);
         self.run_on_main("app", &cmd, None);
@@ -340,14 +286,6 @@ impl Keyboard {
                         None => log::warn!("duodeck: pinned app {id} is gone"),
                     }
                 }
-            }
-            Tile::Plus => {
-                self.picker = Some(0);
-                self.refresh_deck();
-            }
-            Tile::Check => {
-                self.picker = None;
-                self.refresh_deck();
             }
         }
     }

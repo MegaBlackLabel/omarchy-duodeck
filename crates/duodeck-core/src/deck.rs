@@ -120,27 +120,20 @@ pub fn deck_hint(view: DeckView) -> &'static str {
     }
 }
 
-/// Bottom-centre tiles: one per pinned app, then the picker opener (or the
-/// check that closes the picker).
+/// Bottom-centre tiles: one per pinned app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tile {
     App(usize),
-    Plus,
-    Check,
 }
 
 impl Tile {
     pub fn label(self) -> &'static str {
         match self {
             Tile::App(_) => "",
-            Tile::Plus => "+",
-            Tile::Check => "\u{2713}",
         }
     }
 }
 
-/// How many app rows fit per picker page (two columns wide).
-pub const APP_ROWS_PER_PAGE: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DeckOptions {
@@ -150,12 +143,6 @@ pub struct DeckOptions {
     pub bar_icons: usize,
     /// Pinned apps shown as tiles.
     pub pinned: usize,
-    /// The app picker replaces the trackpad surface.
-    pub picker: bool,
-    /// Apps on the current picker page (drives how many rows exist).
-    pub app_rows: usize,
-    /// More than one page of apps.
-    pub pager: bool,
 }
 
 impl Default for DeckOptions {
@@ -164,9 +151,6 @@ impl Default for DeckOptions {
             tile_width: None,
             bar_icons: 0,
             pinned: 0,
-            picker: false,
-            app_rows: 0,
-            pager: false,
         }
     }
 }
@@ -187,14 +171,6 @@ pub struct DeckLayout {
     pub pad: Rect,
     pub rounds: Vec<(RoundButton, Rect)>,
     pub tiles: Vec<(Tile, Rect)>,
-    /// Unpin badges over the pinned tiles, `(pinned index, rect)`.
-    pub unpins: Vec<(usize, Rect)>,
-    /// Picker rows, `(index on the page, rect)`.
-    pub app_rows: Vec<(usize, Rect)>,
-    /// Pin buttons inside the picker rows.
-    pub app_pins: Vec<(usize, Rect)>,
-    /// Previous/next page buttons below the picker grid.
-    pub pager: Option<(Rect, Rect)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,11 +182,6 @@ pub enum DeckHit {
     Pad,
     Round(RoundButton),
     Tile(Tile),
-    Unpin(usize),
-    App(usize),
-    AppPin(usize),
-    PagePrev,
-    PageNext,
     None,
 }
 
@@ -246,10 +217,6 @@ pub fn deck_layout_opts(
     let mut bar_icons: Vec<(usize, Rect)> = Vec::new();
     let mut bar_hits: Vec<(usize, Rect)> = Vec::new();
     let mut tiles: Vec<(Tile, Rect)> = Vec::new();
-    let mut unpins: Vec<(usize, Rect)> = Vec::new();
-    let mut app_rows: Vec<(usize, Rect)> = Vec::new();
-    let mut app_pins: Vec<(usize, Rect)> = Vec::new();
-    let mut pager: Option<(Rect, Rect)> = None;
 
     match view {
         DeckView::Keys => {
@@ -322,10 +289,6 @@ pub fn deck_layout_opts(
                 pad,
                 rounds,
                 tiles,
-                unpins,
-                app_rows,
-                app_pins,
-                pager,
             }
         }
         DeckView::Pad => {
@@ -444,15 +407,14 @@ pub fn deck_layout_opts(
                 ),
             ];
 
-            // Bottom-centre row: pinned apps, then + (picker closed) or ✓
-            // (picker open); centred as a group.
+            // Bottom-centre row: pinned apps, centred as a group.
             let pinned = options.pinned.min(MAX_PINNED);
             let tw = 0.0996 * w;
             let th = 0.1146 * h;
             let ty = 0.8698 * h;
             let tg = 0.0108 * w;
-            let count = pinned + 1;
-            let total = count as f32 * tw + (count as f32 - 1.0) * tg;
+            let count = pinned;
+            let total = count as f32 * tw + count.saturating_sub(1) as f32 * tg;
             let x0 = (w - total) / 2.0;
             for i in 0..pinned {
                 tiles.push((
@@ -465,89 +427,8 @@ pub fn deck_layout_opts(
                     },
                 ));
             }
-            let action = if options.picker { Tile::Check } else { Tile::Plus };
-            tiles.push((
-                action,
-                Rect {
-                    x: x0 + pinned as f32 * (tw + tg),
-                    y: ty,
-                    w: tw,
-                    h: th,
-                },
-            ));
 
-            if options.picker {
-                let badge = 0.026 * w;
-                for (index, (_, rect)) in tiles.iter().enumerate().take(pinned) {
-                    unpins.push((
-                        index,
-                        Rect {
-                            x: rect.x + rect.w - badge,
-                            y: rect.y,
-                            w: badge,
-                            h: badge,
-                        },
-                    ));
-                }
-            }
 
-            if options.picker && options.app_rows > 0 {
-                let rows = options.app_rows.min(APP_ROWS_PER_PAGE);
-                let margin = 0.012 * w;
-                let gx = pad.x + margin;
-                let gw = pad.w - 2.0 * margin;
-                let pager_h = if options.pager { 0.075 * h } else { 0.0 };
-                let gy = pad.y + 0.014 * h;
-                let gh = pad.h - 0.014 * h - pager_h - 0.012 * h;
-                let col_gap = 0.012 * w;
-                let col_w = (gw - col_gap) / 2.0;
-                let row_gap = 0.008 * h;
-                let row_h =
-                    ((gh - (rows as f32 - 1.0) * row_gap) / rows as f32).min(0.105 * h);
-                let used = rows as f32 * row_h + (rows as f32 - 1.0) * row_gap;
-                let y0 = gy + (gh - used) / 2.0;
-                for row in 0..rows {
-                    for col in 0..2 {
-                        let index = row * 2 + col;
-                        let x = gx + col as f32 * (col_w + col_gap);
-                        let rect = Rect {
-                            x,
-                            y: y0 + row as f32 * (row_h + row_gap),
-                            w: col_w,
-                            h: row_h,
-                        };
-                        app_rows.push((index, rect));
-                        app_pins.push((
-                            index,
-                            Rect {
-                                x: rect.x + rect.w - 0.05 * w,
-                                y: rect.y,
-                                w: 0.05 * w,
-                                h: rect.h,
-                            },
-                        ));
-                    }
-                }
-                if options.pager {
-                    let ph = 0.05 * h;
-                    let pw = 0.12 * w;
-                    let py = y0 + used + 0.008 * h;
-                    pager = Some((
-                        Rect {
-                            x: w / 2.0 - pw - 0.01 * w,
-                            y: py,
-                            w: pw,
-                            h: ph,
-                        },
-                        Rect {
-                            x: w / 2.0 + 0.01 * w,
-                            y: py,
-                            w: pw,
-                            h: ph,
-                        },
-                    ));
-                }
-            }
 
             DeckLayout {
                 view,
@@ -561,10 +442,6 @@ pub fn deck_layout_opts(
                 pad,
                 rounds,
                 tiles,
-                unpins,
-                app_rows,
-                app_pins,
-                pager,
             }
         }
     }
@@ -581,32 +458,9 @@ pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
             return DeckHit::Bar(*index);
         }
     }
-    for (index, r) in &l.unpins {
-        if r.contains(x, y) {
-            return DeckHit::Unpin(*index);
-        }
-    }
     for (tile, r) in &l.tiles {
         if r.contains(x, y) {
             return DeckHit::Tile(*tile);
-        }
-    }
-    for (index, r) in &l.app_pins {
-        if r.contains(x, y) {
-            return DeckHit::AppPin(*index);
-        }
-    }
-    for (index, r) in &l.app_rows {
-        if r.contains(x, y) {
-            return DeckHit::App(*index);
-        }
-    }
-    if let Some((prev, next)) = &l.pager {
-        if prev.contains(x, y) {
-            return DeckHit::PagePrev;
-        }
-        if next.contains(x, y) {
-            return DeckHit::PageNext;
         }
     }
     for (item, r) in &l.strip_items {
@@ -648,12 +502,10 @@ mod tests {
         l.tiles.iter().find(|(x, _)| *x == t).unwrap().1
     }
 
-    fn opts(pinned: usize, picker: bool, bar_icons: usize, app_rows: usize) -> DeckOptions {
+    fn opts(pinned: usize, bar_icons: usize) -> DeckOptions {
         DeckOptions {
             pinned,
-            picker,
             bar_icons,
-            app_rows,
             ..DeckOptions::default()
         }
     }
@@ -684,7 +536,6 @@ mod tests {
 
         assert!(l.tiles.is_empty());
         assert!(l.bar_icons.is_empty());
-        assert!(l.app_rows.is_empty());
     }
 
     #[test]
@@ -736,10 +587,8 @@ mod tests {
         assert!(approx(l.pad.y, 62.5), "pad.y = {}", l.pad.y);
         assert!(approx(l.pad.h, 450.0), "pad.h = {}", l.pad.h);
 
-        // No pins: just the picker opener, centred on its own.
-        assert_eq!(l.tiles.len(), 1);
-        let plus = tile(&l, Tile::Plus);
-        assert!(approx(plus.x + plus.w / 2.0, 400.0));
+        // No pins: no tiles.
+        assert!(l.tiles.is_empty());
 
         assert!(l.keys.is_none());
         assert!(key_row_height(&l).is_none());
@@ -764,18 +613,14 @@ mod tests {
         let pl = deck_layout(800.0, 600.0, DeckView::Pad);
         assert_eq!(deck_hit(&pl, 400.0, 300.0), DeckHit::Pad);
 
-        let plus = tile(&pl, Tile::Plus);
-        assert_eq!(
-            deck_hit(&pl, plus.x + plus.w / 2.0, plus.y + plus.h / 2.0),
-            DeckHit::Tile(Tile::Plus)
-        );
+        assert!(pl.tiles.is_empty());
 
         assert_eq!(deck_hit(&pl, 5.0, 300.0), DeckHit::None);
     }
 
     #[test]
     fn six_bar_icons_fit_between_the_tile_button_and_the_edge() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, 6));
         assert_eq!(l.bar_icons.len(), 6);
 
         let tile = l
@@ -812,7 +657,7 @@ mod tests {
 
     #[test]
     fn bar_icon_cells_are_square() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, 6));
         assert_eq!(l.bar_icons.len(), 6);
         for (_, r) in &l.bar_icons {
             assert!(approx(r.w, r.h), "bar cell {}x{} not square", r.w, r.h);
@@ -829,7 +674,7 @@ mod tests {
 
     #[test]
     fn bar_icon_hits_fill_the_gap_between_icons() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, false, 6, 0));
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(0, 6));
         let mut checked = 0;
         for pair in l.bar_icons.windows(2) {
             let (left_index, left_rect) = pair[0];
@@ -862,93 +707,22 @@ mod tests {
 
     #[test]
     fn pinned_tiles_are_centred_and_ordered() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(3, false, 0, 0));
-        assert_eq!(l.tiles.len(), 4);
+        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(3, 0));
+        assert_eq!(l.tiles.len(), 3);
         assert_eq!(l.tiles[0].0, Tile::App(0));
         assert_eq!(l.tiles[2].0, Tile::App(2));
-        assert_eq!(l.tiles[3].0, Tile::Plus);
 
         let first = l.tiles.first().unwrap().1;
         let last = l.tiles.last().unwrap().1;
         assert!(approx(first.x + (last.x + last.w - first.x) / 2.0, 400.0));
 
-        let plus = l.tiles.last().unwrap().1;
+        let first_tile = l.tiles.first().unwrap().1;
         assert_eq!(
-            deck_hit(&l, plus.x + plus.w / 2.0, plus.y + plus.h / 2.0),
-            DeckHit::Tile(Tile::Plus)
+            deck_hit(&l, first_tile.x + first_tile.w / 2.0, first_tile.y + first_tile.h / 2.0),
+            DeckHit::Tile(Tile::App(0))
         );
     }
 
-    #[test]
-    fn picker_swaps_the_opener_for_a_check_and_adds_unpin_badges() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(2, true, 0, 6));
-        assert_eq!(l.tiles.last().unwrap().0, Tile::Check);
-        assert_eq!(l.unpins.len(), 2);
-
-        for (index, badge) in &l.unpins {
-            let t = tile(&l, Tile::App(*index));
-            assert!(badge.x >= t.x && badge.x + badge.w <= t.x + t.w + 0.5);
-            assert!(
-                deck_hit(&l, badge.x + 2.0, badge.y + 2.0) == DeckHit::Unpin(*index),
-                "the badge must win over its tile"
-            );
-        }
-    }
-
-    #[test]
-    fn picker_rows_sit_inside_the_pad_in_two_columns() {
-        let l = deck_layout_opts(800.0, 600.0, DeckView::Pad, &opts(1, true, 0, 6));
-        assert_eq!(l.app_rows.len(), 12);
-        for (index, rect) in &l.app_rows {
-            assert!(l.pad.contains(rect.x, rect.y));
-            assert!(rect.x + rect.w <= l.pad.x + l.pad.w + 0.5);
-            assert!(rect.y + rect.h <= l.pad.y + l.pad.h + 0.5);
-            // Left column on even indexes, right column on odd.
-            assert_eq!(*index % 2 == 0, rect.x < 400.0);
-        }
-        // Rows must not collide with the pinned tile row.
-        let lowest = l.app_rows.iter().map(|(_, r)| r.y + r.h).fold(0.0, f32::max);
-        let highest_tile = l.tiles.iter().map(|(_, r)| r.y).fold(f32::MAX, f32::min);
-        assert!(lowest <= highest_tile);
-
-        let (index, pin) = l.app_pins[5];
-        assert_eq!(index, 5);
-        assert_eq!(
-            deck_hit(&l, pin.x + pin.w / 2.0, pin.y + pin.h / 2.0),
-            DeckHit::AppPin(5)
-        );
-        let (index, row) = l.app_rows[4];
-        assert_eq!(index, 4);
-        assert_eq!(
-            deck_hit(&l, row.x + row.w / 3.0, row.y + row.h / 2.0),
-            DeckHit::App(4)
-        );
-    }
-
-    #[test]
-    fn a_second_page_adds_prev_and_next() {
-        let l = deck_layout_opts(
-            800.0,
-            600.0,
-            DeckView::Pad,
-            &DeckOptions {
-                pager: true,
-                ..opts(0, true, 0, 6)
-            },
-        );
-        let (prev, next) = l.pager.expect("pager buttons");
-        assert!(prev.x + prev.w <= next.x);
-        assert!(prev.y >= l.app_rows.last().unwrap().1.y);
-        assert!(prev.y + prev.h <= l.pad.y + l.pad.h + 0.5);
-        assert_eq!(
-            deck_hit(&l, next.x + next.w / 2.0, next.y + next.h / 2.0),
-            DeckHit::PageNext
-        );
-        assert_eq!(
-            deck_hit(&l, prev.x + prev.w / 2.0, prev.y + prev.h / 2.0),
-            DeckHit::PagePrev
-        );
-    }
 
     #[test]
     fn keys_view_hides_the_keyboard_round_and_puts_a_close_at_top_right() {
@@ -1007,7 +781,7 @@ mod tests {
             DeckView::Pad,
             &DeckOptions {
                 tile_width: Some(60.0),
-                ..opts(0, false, 6, 0)
+                ..opts(0, 6)
             },
         );
         let wide = deck_layout_opts(
@@ -1016,7 +790,7 @@ mod tests {
             DeckView::Pad,
             &DeckOptions {
                 tile_width: Some(80.0),
-                ..opts(0, false, 6, 0)
+                ..opts(0, 6)
             },
         );
         assert!(approx(tile(&narrow).w, 60.0));
@@ -1029,7 +803,7 @@ mod tests {
             DeckView::Pad,
             &DeckOptions {
                 tile_width: Some(1000.0),
-                ..opts(0, false, 6, 0)
+                ..opts(0, 6)
             },
         );
         assert!(

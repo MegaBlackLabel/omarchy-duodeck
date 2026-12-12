@@ -230,7 +230,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
         .bg(rgba(k.theme.key_fill.to_u32_rgba()))
         .border_1()
         .border_color(rgba(pad_border));
-    if k.picker.is_none() && deck.view == DeckView::Keys {
+    if deck.view == DeckView::Keys {
         pad_el = pad_el.child(
             div()
                 .absolute()
@@ -249,7 +249,6 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 .child("Y Space \u{00B7} START Esc"),
         );
     }
-    if k.picker.is_none() {
         pad_el = pad_el.child(
             div()
                 .absolute()
@@ -266,7 +265,6 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 .font_weight(weight)
                 .child(deck_hint(deck.view)),
         );
-    }
     root = root.child(pad_el);
 
     // 4. Round buttons.
@@ -314,117 +312,9 @@ pub fn render_deck(k: &Keyboard) -> Div {
         root = root.child(el);
     }
 
-    // 5. Picker grid: icon + name per row, a pin toggle on the right.
-    for (index, rect) in &deck.app_rows {
-        let Some(entry) = k.page_app(*index) else {
-            continue;
-        };
-        let pinned = k.pinned.iter().any(|id| id == &entry.id);
-        let pin_color = if pinned {
-            k.theme.accent.to_u32_rgba()
-        } else {
-            k.theme.text_dim.to_u32_rgba()
-        };
-        let pin_rect = deck
-            .app_pins
-            .iter()
-            .find(|(i, _)| i == index)
-            .map(|(_, r)| *r);
-        let label_size = k.small_font_px() * 1.2;
-        let glyph_w = rect.h * 0.95;
-        let pin_w = pin_rect.map(|p| p.w).unwrap_or(0.0);
-        let avail = (rect.w - glyph_w - pin_w - 8.0).max(10.0);
-        let max_chars = (avail / (label_size * 0.62)).floor().max(1.0) as usize;
-        let name = fit(&entry.name, max_chars);
-        let mut row = div()
-            .absolute()
-            .left(px(rect.x))
-            .top(px(rect.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
-            .flex()
-            .items_center()
-            .rounded(px(cr))
-            .border_1()
-            .border_color(rgba(k.theme.key_border.to_u32_rgba()))
-            .bg(rgba(k.theme.key_fill_pressed.to_u32_rgba()))
-            .overflow_hidden()
-            .text_color(rgba(k.theme.text.to_u32_rgba()))
-            .text_size(px(label_size))
-            .font_family(family.clone())
-            .font_weight(weight)
-            .child(
-                div()
-                    .w(px(rect.h * 0.95))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_size(px(k.font_px() * 1.1))
-                    .child(apps::glyph(entry)),
-            )
-            .child(
-                div()
-                    .flex_1()
-                    .h(px(rect.h))
-                    .flex()
-                    .items_center()
-                    .overflow_hidden()
-                    .line_height(px(label_size * 1.15))
-                    .child(name),
-            );
-        if let Some(pin) = pin_rect {
-            row = row.child(
-                div()
-                    .w(px(pin.w))
-                    .h(px(pin.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .text_color(rgba(pin_color))
-                    .text_size(px(k.font_px()))
-                    .child("\u{f0403}"),
-            );
-        }
-        root = root.child(row);
-    }
 
-    // Page arrows below the grid.
-    if let Some((prev, next)) = &deck.pager {
-        for (rect, glyph, enabled) in [
-            (prev, "\u{25c0}", k.picker.unwrap_or(0) > 0),
-            (
-                next,
-                "\u{25b6}",
-                k.picker.is_some_and(|page| page + 1 < k.picker_pages()),
-            ),
-        ] {
-            let color = if enabled {
-                k.theme.text.to_u32_rgba()
-            } else {
-                k.theme.text_dim.to_u32_rgba()
-            };
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(rect.x))
-                    .top(px(rect.y))
-                    .w(px(rect.w))
-                    .h(px(rect.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(cr))
-                    .bg(rgba(k.theme.key_fill_pressed.to_u32_rgba()))
-                    .text_color(rgba(color))
-                    .text_size(px(k.small_font_px()))
-                    .font_family(family.clone())
-                    .font_weight(weight)
-                    .child(glyph),
-            );
-        }
-    }
 
-    // 6. Bottom tiles: pinned apps, then + (picker closed) or ✓ (open).
+    // 6. Bottom tiles: pinned apps.
     for (tile, rect) in &deck.tiles {
         let glyph = match tile {
             Tile::App(index) => k
@@ -433,12 +323,8 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 .and_then(|id| k.app_by_id(id))
                 .map(apps::glyph)
                 .unwrap_or_else(|| apps::FALLBACK_GLYPH.to_string()),
-            Tile::Plus | Tile::Check => tile.label().to_string(),
         };
-        let fg = match tile {
-            Tile::Plus | Tile::Check => k.theme.text_dim.to_u32_rgba(),
-            Tile::App(_) => k.theme.text.to_u32_rgba(),
-        };
+        let fg = k.theme.text.to_u32_rgba();
         let el = div()
             .absolute()
             .left(px(rect.x))
@@ -458,27 +344,6 @@ pub fn render_deck(k: &Keyboard) -> Div {
         root = root.child(el);
     }
 
-    // Unpin badges over the pinned tiles while the picker is open.
-    for (_, rect) in &deck.unpins {
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(rect.x))
-                .top(px(rect.y))
-                .w(px(rect.w))
-                .h(px(rect.h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded_full()
-                .bg(rgba(k.theme.key_toggled.to_u32_rgba()))
-                .text_color(rgba(k.theme.text_dim.to_u32_rgba()))
-                .text_size(px(k.small_font_px() * 0.9))
-                .font_family(family.clone())
-                .font_weight(weight)
-                .child("\u{2715}"),
-        );
-    }
 
     root
 }

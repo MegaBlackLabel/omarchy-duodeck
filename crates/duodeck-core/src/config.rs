@@ -96,10 +96,8 @@ impl Default for Config {
             terminal: "omarchy-launch-terminal 2>/dev/null || alacritty".to_string(),
             terminal_command: "alacritty -e".to_string(),
             menu_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"root\"}'".to_string(),
-            settings_command: "{shell} shell toggle omarchy.menu '{\"menu\":\"setup\"}'"
-                .to_string(),
-            omarchy_shell: "qs ipc -n -p \"${OMARCHY_PATH:-/usr/share/omarchy}/shell\" call --"
-                .to_string(),
+            settings_command: "{shell} duo-settings toggle".to_string(),
+            omarchy_shell: "qs ipc --pid $(pgrep -x quickshell | head -1) call --".to_string(),
             bot_command: "omarchy-agent --pick".to_string(),
             mic_command: "omarchy-dictation toggle".to_string(),
             battery_command: "{shell} shell toggle omarchy.power '{}'".to_string(),

@@ -17,7 +17,7 @@ use duodeck_core::theme::{Theme, ThemeWatcher};
 use duodeck_core::visibility::Visibility;
 use duodeck_kimpanel::{CandidateState, Kimpanel, PanelEvent, PanelRequest};
 use duodeck_core::apps::AppEntry;
-use duodeck_core::deck::{deck_layout_opts, DeckLayout, DeckOptions, DeckView, APP_ROWS_PER_PAGE};
+use duodeck_core::deck::{deck_layout_opts, DeckLayout, DeckOptions, DeckView};
 use duodeck_core::trackpad::{Gesture, PadButton, PadConfig};
 use duodeck_vk::{VirtualKeyboard, VirtualPointer};
 
@@ -79,8 +79,6 @@ pub struct Keyboard {
     pub apps: Vec<AppEntry>,
     /// Pinned app ids, at most six.
     pub pinned: Vec<String>,
-    /// Picker page while the app picker replaces the trackpad.
-    pub picker: Option<usize>,
     /// Candidate-bar slide tracking (select on lift, not on landing).
     /// Just pressed Space while converting: keep the strip as a hint instead of
     /// snapping back to the bar icons.
@@ -176,7 +174,6 @@ impl Keyboard {
             bar: Vec::new(),
             apps,
             pinned,
-            picker: None,
             post_space: None,
             cand_slide: Slide::default(),
             cand_area: duodeck_core::layout::Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
@@ -398,32 +395,6 @@ impl Keyboard {
         self.refresh_deck();
     }
 
-    /// Apps shown on the current picker page.
-    pub fn page_apps(&self) -> usize {
-        match self.picker {
-            Some(page) => self
-                .apps
-                .len()
-                .saturating_sub(page * APP_ROWS_PER_PAGE * 2)
-                .min(APP_ROWS_PER_PAGE * 2),
-            None => 0,
-        }
-    }
-
-    pub fn picker_pages(&self) -> usize {
-        let pages = self
-            .apps
-            .len()
-            .div_ceil(APP_ROWS_PER_PAGE * 2)
-            .max(1);
-        pages
-    }
-
-    /// The app behind a row index on the current picker page.
-    pub fn page_app(&self, index: usize) -> Option<&AppEntry> {
-        let page = self.picker?;
-        self.apps.get(page * APP_ROWS_PER_PAGE * 2 + index)
-    }
 
     pub fn app_by_id(&self, id: &str) -> Option<&AppEntry> {
         self.apps.iter().find(|entry| entry.id == id)
@@ -441,14 +412,10 @@ impl Keyboard {
             .unwrap_or(duodeck_core::status::WorkspaceLayout::Tiling)
             .icon()
             .to_string();
-        let rows = self.page_apps().div_ceil(2);
         let options = DeckOptions {
             tile_width: None,
             bar_icons: self.bar.len(),
             pinned: self.pinned.len(),
-            picker: self.picker.is_some(),
-            app_rows: rows,
-            pager: self.picker_pages() > 1,
         };
         let stale = match &self.deck {
             Some(d) => {
