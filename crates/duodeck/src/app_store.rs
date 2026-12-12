@@ -128,15 +128,6 @@ pub fn default_pinned() -> Vec<String> {
     vec!["builtin:terminal".to_string(), "builtin:agent".to_string()]
 }
 
-pub fn save_pinned(ids: &[String]) {
-    let path = pinned_path();
-    if let Some(dir) = path.parent() {
-        let _ = fs::create_dir_all(dir);
-    }
-    if let Err(error) = fs::write(&path, apps::render_pinned(ids)) {
-        log::warn!("duodeck: cannot save {}: {error}", path.display());
-    }
-}
 
 #[cfg(test)]
 mod tests {

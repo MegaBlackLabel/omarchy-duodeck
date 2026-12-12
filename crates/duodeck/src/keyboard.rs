@@ -275,6 +275,23 @@ impl Keyboard {
         });
         k._tasks.push(theme_task);
 
+        // Pin-list watch: Duo Settings (Shortcuts tab) edits pinned.toml
+        // from outside; pick changes up without a restart.
+        let pins_task = cx.spawn(async move |this, cx| loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(1000))
+                .await;
+            let ids = crate::app_store::load_pinned();
+            let _ = this.update(cx, |this, cx| {
+                if this.pinned != ids {
+                    this.pinned = ids;
+                    this.refresh_deck();
+                    cx.notify();
+                }
+            });
+        });
+        k._tasks.push(pins_task);
+
         // SIGUSR1 shows the deck, SIGUSR2 hides it (wvkbd convention). The
         // handler only records the signal; the surface is touched here.
         let signal_task = cx.spawn(async move |this, cx| {
