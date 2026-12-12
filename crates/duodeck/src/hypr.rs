@@ -310,18 +310,32 @@ pub fn covering_layer_above_duodeck(text: &str, monitor: &str) -> bool {
     names.iter().skip(ld + 1).any(|n| COVERING_NAMESPACES.contains(&n.as_str()))
 }
 
-/// True when an Omarchy keyboard panel (menu, bar popup) is mapped in the
-/// overlay level of `monitor`. The deck's Close button uses this to choose
-/// between Escape (dismiss the panel) and closing the focused window.
+/// Overlay namespaces that are always-present chrome, never a
+/// dismissable panel.
+const PERSISTENT_OVERLAY_NAMESPACES: &[&str] = &[
+    "omarchy-background",
+    "omarchy-bar",
+    "omarchy-dock",
+    "duodeck",
+];
+
+/// True when any dismissable overlay (menu, notifications,
+/// keybindings, bar popup, ...) is mapped on a monitor. The deck's
+/// Close button uses this to choose between Escape (dismiss the
+/// panel) and closing the focused window.
+pub fn overlay_has_panel(names: &[String]) -> bool {
+    names
+        .iter()
+        .any(|n| !PERSISTENT_OVERLAY_NAMESPACES.contains(&n.as_str()))
+}
+
 pub fn panel_open(monitor: &str) -> bool {
     let text = Command::new("hyprctl")
         .arg("layers")
         .output()
         .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
         .unwrap_or_default();
-    parse_overlay_namespaces(&text, monitor)
-        .iter()
-        .any(|n| n == "omarchy-keyboard-panel" || n == "omarchy-keyboard-panel-dismiss")
+    overlay_has_panel(&parse_overlay_namespaces(&text, monitor))
 }
 
 /// Watches socket2 `openlayer` / `closelayer` and signals `on_need` when a
@@ -482,5 +496,24 @@ Monitor DP-1:
             parse_overlay_namespaces(top, "DP-1"),
             vec!["omarchy-keyboard-panel-dismiss", "duodeck"]
         );
+    }
+
+    #[test]
+    fn overlay_has_panel_detects_dismissables() {
+        // Notifications alone count as a panel (Close sends Escape).
+        let notif_only = parse_overlay_namespaces(
+            "Monitor DP-1:\n\tLayer level 3 (overlay):\n\t\tLayer n: xywh: 0 0 1 1, a: 1, namespace: omarchy-notifications, pid: 1\n",
+            "DP-1",
+        );
+        assert!(overlay_has_panel(&notif_only));
+        // Keyboard panel on DSI-1 counts.
+        assert!(overlay_has_panel(&parse_overlay_namespaces(LAYERS, "DSI-1")));
+        // Persistent chrome alone does not.
+        let chrome = parse_overlay_namespaces(
+            "Monitor DP-1:\n\tLayer level 3 (overlay):\n\t\tLayer b: xywh: 0 0 1 1, a: 1, namespace: omarchy-bar, pid: 1\n\t\tLayer d: xywh: 0 0 1 1, a: 1, namespace: duodeck, pid: 2\n",
+            "DP-1",
+        );
+        assert!(!overlay_has_panel(&chrome));
+        assert!(!overlay_has_panel(&[]));
     }
 }
