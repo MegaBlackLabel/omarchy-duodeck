@@ -81,6 +81,37 @@ impl RoundButton {
     }
 }
 
+/// What the deck's Close button concluded after checking notifications
+/// and panels. `DismissedNotification` means a card was already dismissed
+/// by the synchronous IPC attempt that precedes the decision.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CloseOutcome {
+    DismissedNotification,
+    EscapePanel,
+    CloseWindow,
+}
+
+/// Decide the Close button's outcome. A successful notification dismissal
+/// wins; otherwise an open panel is dismissed with Escape; with nothing
+/// up the focused window closes.
+pub fn close_outcome(notification_dismissed: bool, panel_open: bool) -> CloseOutcome {
+    if notification_dismissed {
+        CloseOutcome::DismissedNotification
+    } else if panel_open {
+        CloseOutcome::EscapePanel
+    } else {
+        CloseOutcome::CloseWindow
+    }
+}
+
+/// Parse the synchronous `notifications dismissOne` reply: the shell
+/// answers "ok" when a card was dismissed, "none" when none were up.
+/// (Layer presence cannot be used: QS maps the notifications surface
+/// on every monitor even when empty.)
+pub fn dismiss_succeeded(reply: &str) -> bool {
+    reply.trim() == "ok"
+}
+
 /// Hint line at the bottom of the trackpad surface.
 pub fn deck_hint(view: DeckView) -> &'static str {
     match view {
@@ -1027,5 +1058,36 @@ mod tests {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod close_outcome_tests {
+    use super::*;
+
+    #[test]
+    fn notification_dismissal_wins_over_panel() {
+        assert_eq!(close_outcome(true, true), CloseOutcome::DismissedNotification);
+        assert_eq!(
+            close_outcome(true, false),
+            CloseOutcome::DismissedNotification
+        );
+    }
+
+    #[test]
+    fn panel_escape_when_no_notification_dismissed() {
+        assert_eq!(close_outcome(false, true), CloseOutcome::EscapePanel);
+    }
+
+    #[test]
+    fn window_close_when_nothing_is_up() {
+        assert_eq!(close_outcome(false, false), CloseOutcome::CloseWindow);
+    }
+
+    #[test]
+    fn dismiss_reply_parses_ok_only() {
+        assert!(dismiss_succeeded("ok\n"));
+        assert!(!dismiss_succeeded("none"));
+        assert!(!dismiss_succeeded(""));
     }
 }

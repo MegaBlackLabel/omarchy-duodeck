@@ -316,13 +316,14 @@ const PERSISTENT_OVERLAY_NAMESPACES: &[&str] = &[
     "omarchy-background",
     "omarchy-bar",
     "omarchy-dock",
+    "omarchy-notifications",
     "duodeck",
 ];
 
-/// True when any dismissable overlay (menu, notifications,
-/// keybindings, bar popup, ...) is mapped on a monitor. The deck's
-/// Close button uses this to choose between Escape (dismiss the
-/// panel) and closing the focused window.
+/// True when any dismissable overlay (menu, keybindings, bar popup,
+/// calendar, ...) is mapped on a monitor. Notifications are excluded:
+/// QS maps that surface even when empty, and the Close button handles
+/// cards separately via synchronous IPC.
 pub fn overlay_has_panel(names: &[String]) -> bool {
     names
         .iter()
@@ -338,22 +339,21 @@ pub fn panel_open(monitor: &str) -> bool {
     overlay_has_panel(&parse_overlay_namespaces(&text, monitor))
 }
 
-/// True when notification cards are mapped in the overlay level of
-/// `monitor` (in layers text). Escape does not dismiss them; the
-/// shell IPC `notifications dismissAll` does.
-pub fn notifications_open_in(text: &str, monitor: &str) -> bool {
-    parse_overlay_namespaces(text, monitor)
-        .iter()
-        .any(|n| n == "omarchy-notifications")
-}
-
-pub fn notifications_open(monitor: &str) -> bool {
-    let text = Command::new("hyprctl")
-        .arg("layers")
-        .output()
-        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
-        .unwrap_or_default();
-    notifications_open_in(&text, monitor)
+/// Synchronously dismiss the newest notification card, if any. Returns
+/// true when a card was dismissed. Detection cannot use layer presence:
+/// QS maps the notifications surface on every monitor even when empty,
+/// so the shell's own "ok"/"none" reply is the only signal.
+pub fn try_dismiss_notification() -> bool {
+    let out = Command::new("omarchy-shell")
+        .args(["notifications", "dismissOne"])
+        .output();
+    match out {
+        Ok(o) => duodeck_core::deck::dismiss_succeeded(&String::from_utf8_lossy(&o.stdout)),
+        Err(e) => {
+            log::warn!("duodeck: dismissOne failed to spawn: {e}");
+            false
+        }
+    }
 }
 
 /// Watches socket2 `openlayer` / `closelayer` and signals `on_need` when a
@@ -518,12 +518,13 @@ Monitor DP-1:
 
     #[test]
     fn overlay_has_panel_detects_dismissables() {
-        // Notifications alone count as a panel (Close sends Escape).
+        // Notifications alone do NOT count: QS maps that surface even
+        // when empty, and Close dismisses cards via IPC first.
         let notif_only = parse_overlay_namespaces(
             "Monitor DP-1:\n\tLayer level 3 (overlay):\n\t\tLayer n: xywh: 0 0 1 1, a: 1, namespace: omarchy-notifications, pid: 1\n",
             "DP-1",
         );
-        assert!(overlay_has_panel(&notif_only));
+        assert!(!overlay_has_panel(&notif_only));
         // Keyboard panel on DSI-1 counts.
         assert!(overlay_has_panel(&parse_overlay_namespaces(LAYERS, "DSI-1")));
         // Persistent chrome alone does not.
@@ -533,12 +534,5 @@ Monitor DP-1:
         );
         assert!(!overlay_has_panel(&chrome));
         assert!(!overlay_has_panel(&[]));
-    }
-
-    #[test]
-    fn notifications_open_detects_cards() {
-        assert!(notifications_open_in(LAYERS, "DP-1"));
-        assert!(!notifications_open_in(LAYERS, "DSI-1"));
-        assert!(!notifications_open_in("", "DP-1"));
     }
 }

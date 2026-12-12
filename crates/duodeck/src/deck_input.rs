@@ -302,26 +302,25 @@ impl Keyboard {
                 let cmd = self.config.settings_command.clone();
                 self.run_on_main("settings", &cmd, None);
             }
-            // Close dismisses notifications via shell IPC (Escape
-            // does not dismiss cards), else an open panel/menu with
-            // Escape; with nothing up it closes the focused window.
+            // Close tries a notification dismissal first (synchronous
+            // IPC; Escape does not dismiss cards, and layer presence
+            // cannot detect cards because QS maps that surface even
+            // when empty). Only when no card was dismissed does it
+            // Escape an open panel/menu, or close the focused window.
             // (A bare Escape never closes apps, and window.close()
             // ignores panels.)
             RoundButton::Close => {
-                if crate::hypr::notifications_open("DSI-1")
-                    || crate::hypr::notifications_open(&self.config.output)
-                {
-                    crate::hypr::run_sh(
-                        "dismiss-notifications",
-                        "omarchy-shell notifications dismissOne",
-                        None,
-                    )
-                } else if crate::hypr::panel_open("DSI-1")
-                    || crate::hypr::panel_open(&self.config.output)
-                {
-                    self.press_action(KeyAction::Named(Named::Escape), cx)
-                } else {
-                    crate::hypr::dispatch("hl.dsp.window.close()");
+                let dismissed = crate::hypr::try_dismiss_notification();
+                let panel = crate::hypr::panel_open("DSI-1")
+                    || crate::hypr::panel_open(&self.config.output);
+                match duodeck_core::deck::close_outcome(dismissed, panel) {
+                    duodeck_core::deck::CloseOutcome::DismissedNotification => {}
+                    duodeck_core::deck::CloseOutcome::EscapePanel => {
+                        self.press_action(KeyAction::Named(Named::Escape), cx)
+                    }
+                    duodeck_core::deck::CloseOutcome::CloseWindow => {
+                        crate::hypr::dispatch("hl.dsp.window.close()");
+                    }
                 }
             }
             RoundButton::Mic => {
