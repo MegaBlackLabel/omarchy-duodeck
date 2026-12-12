@@ -4,7 +4,7 @@ use gpui::prelude::*;
 use gpui::{div, px, rgba, Div, FontWeight, SharedString};
 
 use duodeck_core::apps;
-use duodeck_core::deck::{deck_hint, DeckView, StripItem, Tile};
+use duodeck_core::deck::{deck_hint, DeckView, RoundButton, StripItem, Tile};
 use duodeck_core::status::Tone;
 
 use crate::keyboard::Keyboard;
@@ -17,6 +17,32 @@ fn tone_color(k: &Keyboard, tone: Tone) -> u32 {
         Tone::Dim => k.theme.text_dim.to_u32_rgba(),
         Tone::Accent => k.theme.accent.to_u32_rgba(),
         Tone::Warn => 0xe06c75ff,
+    }
+}
+
+/// Map a bar-widget icon kind to its Lucide (GPUI Kit assets) icon.
+fn lucide_icon(kind: duodeck_core::bar::BarIcon) -> gpui_kit::assets::IconName {
+    use duodeck_core::bar::BarIcon as K;
+    use gpui_kit::assets::IconName as Lucide;
+    match kind {
+        K::Bot => Lucide::Bot,
+        K::Bluetooth => Lucide::Bluetooth,
+        K::BluetoothOff => Lucide::BluetoothOff,
+        K::Mic => Lucide::Mic,
+        K::VolumeX => Lucide::VolumeX,
+        K::Volume1 => Lucide::Volume1,
+        K::Volume2 => Lucide::Volume2,
+        K::Wifi => Lucide::Wifi,
+        K::WifiOff => Lucide::WifiOff,
+        K::Monitor => Lucide::Monitor,
+        K::Camera => Lucide::Camera,
+        K::Keyboard => Lucide::Keyboard,
+        K::Settings => Lucide::Settings,
+        K::BatteryLow => Lucide::BatteryLow,
+        K::BatteryMedium => Lucide::BatteryMedium,
+        K::BatteryFull => Lucide::BatteryFull,
+        K::BatteryCharging => Lucide::BatteryCharging,
+        K::BatteryWarning => Lucide::BatteryWarning,
     }
 }
 
@@ -163,12 +189,9 @@ pub fn render_deck(k: &Keyboard) -> Div {
                         .items_center()
                         .justify_center()
                         .child(
-                            div()
-                                .relative()
-                                .left(px(icon.dx_em * size))
-                                .text_size(px(size))
-                                .line_height(px(size))
-                                .child(icon.glyph),
+                            gpui_kit::component::Icon::new(lucide_icon(icon.kind))
+                                .text_color(rgba(color))
+                                .with_size(gpui_kit::component::Size::Size(px(size))),
                         ),
                 );
             let sub_px = k.small_font_px() * 0.8;
@@ -277,20 +300,13 @@ pub fn render_deck(k: &Keyboard) -> Div {
             .font_family(family.clone())
             .font_weight(weight)
             .child(
-                div()
-                    .w(px(rect.w))
-                    .h(px(rect.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        div()
-                            .relative()
-                            .left(px(btn.optical_dx_em() * k.font_px() * 1.25))
-                            .text_size(px(k.font_px() * 1.25))
-                            .line_height(px(k.font_px() * 1.25))
-                            .child(btn.label()),
-                    ),
+                gpui_kit::component::Icon::new(match btn {
+                    RoundButton::Mic => gpui_kit::assets::IconName::Mic,
+                    RoundButton::Settings => gpui_kit::assets::IconName::Settings,
+                    RoundButton::Close => gpui_kit::assets::IconName::X,
+                })
+                .text_color(rgba(fg))
+                .with_size(gpui_kit::component::Size::Size(px(k.font_px() * 1.25))),
             );
         root = root.child(el);
     }

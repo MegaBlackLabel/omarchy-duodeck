@@ -55,25 +55,6 @@ pub enum RoundButton {
     Close,
 }
 
-impl RoundButton {
-    pub fn label(self) -> &'static str {
-        match self {
-            RoundButton::Mic => "\u{f036c}",
-            RoundButton::Settings => "\u{f0493}",
-            RoundButton::Close => "\u{f0156}",
-        }
-    }
-
-    /// Optical horizontal correction in ems (fractions of the rendered
-    /// glyph size). The gear Nerd Font glyph draws its ink right of the
-    /// advance-box center, so it shifts slightly left.
-    pub fn optical_dx_em(self) -> f32 {
-        match self {
-            RoundButton::Settings => -0.10,
-            _ => 0.0,
-        }
-    }
-}
 
 /// What the deck's Close button concluded after checking notifications
 /// and panels. `DismissedNotification` means a card was already dismissed
@@ -565,15 +546,6 @@ mod tests {
         assert!(l.bar_icons.is_empty());
     }
 
-    #[test]
-    fn round_button_optical_offsets() {
-        // Measured on device: the gear ink sits ~0.10em right of
-        // center inside its Nerd Font glyph; the rest are centered.
-        let near = |a: f32, b: f32| (a - b).abs() < 0.005;
-        assert!(near(RoundButton::Settings.optical_dx_em(), -0.10));
-        assert!(near(RoundButton::Mic.optical_dx_em(), 0.0));
-        assert!(near(RoundButton::Close.optical_dx_em(), 0.0));
-    }
 
     #[test]
     fn keys_and_pad_rounds_line_up() {

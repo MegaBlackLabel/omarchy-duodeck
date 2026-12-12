@@ -14,8 +14,47 @@ use serde::Deserialize;
 
 pub const MAX_ICONS: usize = 6;
 
-/// Shown for a widget this code does not know (a plugin added after a release).
-pub const FALLBACK_GLYPH: &str = "\u{f0493}";
+/// Icon the deck draws for a bar widget. The app maps each kind to a
+/// Lucide icon from the GPUI Kit assets; unknown widgets fall back to
+/// `Settings`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BarIcon {
+    Bot,
+    Bluetooth,
+    BluetoothOff,
+    Mic,
+    VolumeX,
+    Volume1,
+    Volume2,
+    Wifi,
+    WifiOff,
+    Monitor,
+    Camera,
+    Keyboard,
+    Settings,
+    BatteryLow,
+    BatteryMedium,
+    BatteryFull,
+    BatteryCharging,
+    BatteryWarning,
+}
+
+impl BarIcon {
+    /// Battery bucket for a live reading.
+    pub fn battery(percent: u8, charging: bool) -> Self {
+        if charging {
+            BarIcon::BatteryCharging
+        } else if percent <= 15 {
+            BarIcon::BatteryWarning
+        } else if percent < 40 {
+            BarIcon::BatteryLow
+        } else if percent < 85 {
+            BarIcon::BatteryMedium
+        } else {
+            BarIcon::BatteryFull
+        }
+    }
+}
 
 #[derive(Deserialize)]
 struct Shell {
@@ -70,18 +109,18 @@ pub fn visible_ids(all: &[String], hidden: &dyn Fn(&str) -> bool, max: usize) ->
     ids
 }
 
-pub fn glyph(id: &str) -> &'static str {
+pub fn icon_kind(id: &str) -> BarIcon {
     match id {
-        "omarchy.agents" => "\u{f06a9}",
-        "omarchy.bluetooth" => "\u{f00af}",
-        "omarchy.mv7plus" | "omarchy.microphone" => "\u{f036c}",
-        "omarchy.audio" => "\u{f057e}",
-        "omarchy.network" => "\u{f05a9}",
-        "omarchy.monitor" => "\u{f0379}",
-        "omarchy.power" => "\u{f0079}",
-        "omarchy.camera" => "\u{f02a9}",
-        "omarchy.keyboard-layout" => "\u{f030c}",
-        _ => FALLBACK_GLYPH,
+        "omarchy.agents" => BarIcon::Bot,
+        "omarchy.bluetooth" => BarIcon::Bluetooth,
+        "omarchy.mv7plus" | "omarchy.microphone" => BarIcon::Mic,
+        "omarchy.audio" => BarIcon::Volume2,
+        "omarchy.network" => BarIcon::Wifi,
+        "omarchy.monitor" => BarIcon::Monitor,
+        "omarchy.power" => BarIcon::BatteryMedium,
+        "omarchy.camera" => BarIcon::Camera,
+        "omarchy.keyboard-layout" => BarIcon::Keyboard,
+        _ => BarIcon::Settings,
     }
 }
 
@@ -200,22 +239,20 @@ mod tests {
     }
 
     #[test]
-    fn every_known_widget_has_a_glyph_and_an_unknown_one_falls_back() {
-        for id in [
-            "omarchy.agents",
-            "omarchy.bluetooth",
-            "omarchy.mv7plus",
-            "omarchy.microphone",
-            "omarchy.audio",
-            "omarchy.network",
-            "omarchy.monitor",
-            "omarchy.power",
-            "omarchy.camera",
-            "omarchy.keyboard-layout",
-        ] {
-            assert!(glyph(id).chars().count() == 1, "{id} has no glyph");
-        }
-        assert_eq!(glyph("omarchy.weather"), FALLBACK_GLYPH);
+    fn every_known_widget_has_an_icon_kind_and_an_unknown_one_falls_back() {
+        assert_eq!(icon_kind("omarchy.agents"), BarIcon::Bot);
+        assert_eq!(icon_kind("omarchy.bluetooth"), BarIcon::Bluetooth);
+        assert_eq!(icon_kind("omarchy.mv7plus"), BarIcon::Mic);
+        assert_eq!(icon_kind("omarchy.microphone"), BarIcon::Mic);
+        assert_eq!(icon_kind("omarchy.audio"), BarIcon::Volume2);
+        assert_eq!(icon_kind("omarchy.network"), BarIcon::Wifi);
+        assert_eq!(icon_kind("omarchy.monitor"), BarIcon::Monitor);
+        assert_eq!(icon_kind("omarchy.camera"), BarIcon::Camera);
+        assert_eq!(icon_kind("omarchy.keyboard-layout"), BarIcon::Keyboard);
+        // Power is stateful: Status::icon picks the battery bucket from
+        // the live reading; the static table only needs a sane member.
+        assert_eq!(icon_kind("omarchy.power"), BarIcon::BatteryMedium);
+        assert_eq!(icon_kind("omarchy.weather"), BarIcon::Settings);
     }
 
     #[test]
