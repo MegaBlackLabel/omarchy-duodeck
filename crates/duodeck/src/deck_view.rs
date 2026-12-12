@@ -313,7 +313,7 @@ pub fn render_deck(k: &Keyboard) -> Div {
 
     // 5. Keys/Pad mode tabs (GPUI-Kit TabBar visuals; taps are routed by
     // deck_hit to DeckHit::ModeTab, like every other deck control).
-    {
+    if !composing && !k.post_space_hint() {
         let (keys_rect, pad_rect) = deck.mode_tabs;
         let x = keys_rect.x;
         let y = keys_rect.y;
@@ -401,7 +401,16 @@ pub fn render_reset_alert(
     k: &Keyboard,
     deck: &duodeck_core::deck::DeckLayout,
 ) -> Div {
-    let r = duodeck_core::deck::reset_alert_rects(deck.pad);
+    let win = duodeck_core::layout::Rect {
+        x: 0.0,
+        y: 0.0,
+        w: deck.width,
+        h: deck.height,
+    };
+    let r = duodeck_core::deck::reset_alert_rects(
+        win,
+        duodeck_core::deck::reset_alert_text_h(k.font_px() * 0.8),
+    );
     // Always present in the tree (offscreen when inactive): this GPUI
     // build drops the first text/image elements of a fresh subtree.
     let dy_off = if k.reset_alert { 0. } else { -2000. };
@@ -412,10 +421,10 @@ pub fn render_reset_alert(
     root = root.child(
         div()
             .absolute()
-            .left(px(deck.pad.x))
-            .top(px(deck.pad.y + dy_off))
-            .w(px(deck.pad.w))
-            .h(px(deck.pad.h))
+            .left(px(0.))
+            .top(px(dy_off))
+            .w(px(deck.width))
+            .h(px(deck.height))
             .rounded(px(cr * 2.0))
             .bg(rgba(0x00000099)),
     );

@@ -392,19 +392,22 @@ pub fn deck_layout_opts(
             ];
 
             // Mode tabs sit in the right column where the keyboard round
-            // used to be, right-aligned with the Close round below.
+            // used to be. They must clear the pad's right edge, so they
+            // shrink below strip height when the margin is tight.
             let tab_gap = 0.006 * w;
+            let avail = 0.9894 * w - (pad.x + pad.w);
+            let side = strip.h.min(((avail - tab_gap) / 2.0).max(28.0));
             let pad_tab = Rect {
-                x: 0.9248 * w + d / 2.0 - strip.h,
-                y: 0.7487 * h - strip.h / 2.0,
-                w: strip.h,
-                h: strip.h,
+                x: 0.9894 * w - side,
+                y: 0.7487 * h - side / 2.0,
+                w: side,
+                h: side,
             };
             let keys_tab = Rect {
-                x: pad_tab.x - tab_gap - strip.h,
+                x: pad_tab.x - tab_gap - side,
                 y: pad_tab.y,
-                w: strip.h,
-                h: strip.h,
+                w: side,
+                h: side,
             };
             let mode_tabs = (keys_tab, pad_tab);
 
@@ -504,18 +507,25 @@ pub enum ResetHit {
     Confirm,
 }
 
-pub fn reset_alert_rects(pad: Rect) -> ResetAlertRects {
-    let pw = (pad.w * 0.8).min(560.0);
-    let ph = pad.h * 0.72;
+/// Text-block height (panel top to just above the button row) for the
+/// factory-reset alert at the given body font size: title zone (58),
+/// 3 description lines, 14 gap, 4 warning lines, at a 1.35 line step.
+pub fn reset_alert_text_h(body_size: f32) -> f32 {
+    58.0 + body_size * 1.35 * 7.0 + 14.0
+}
+
+pub fn reset_alert_rects(window: Rect, text_h: f32) -> ResetAlertRects {
+    let pw = (window.w * 0.8).min(560.0);
+    let gap = (0.012 * window.w).max(8.0);
+    let bh = (window.h * 0.09).max(52.0);
+    let ph = (text_h + gap * 2.0 + bh).min(window.h * 0.92);
     let panel = Rect {
-        x: pad.x + (pad.w - pw) / 2.0,
-        y: pad.y + (pad.h - ph) / 2.0,
+        x: window.x + (window.w - pw) / 2.0,
+        y: window.y + (window.h - ph) / 2.0,
         w: pw,
         h: ph,
     };
-    let gap = 0.012 * pad.w;
     let bw = (pw - gap * 3.0) / 2.0;
-    let bh = pad.h * 0.15;
     let by = panel.y + panel.h - gap - bh;
     ResetAlertRects {
         panel,
@@ -803,7 +813,7 @@ mod tests {
     #[test]
     fn pad_view_mode_tabs_sit_above_close() {
         let l = deck_layout(800.0, 600.0, DeckView::Pad);
-        let (_, pad_tab) = l.mode_tabs;
+        let (keys_tab, pad_tab) = l.mode_tabs;
         let close = round(&l, RoundButton::Close);
 
         assert!(
@@ -813,8 +823,14 @@ mod tests {
             close.y
         );
         assert!(
-            approx(pad_tab.x + pad_tab.w, close.x + close.w),
-            "tabs right edge should align with the close round"
+            keys_tab.x >= l.pad.x + l.pad.w - 0.5,
+            "keys tab {} must clear the pad (right edge {})",
+            keys_tab.x,
+            l.pad.x + l.pad.w
+        );
+        assert!(
+            pad_tab.x + pad_tab.w <= 0.9894 * 800.0 + 0.5,
+            "tabs must hug the right edge inside the window"
         );
     }
 
@@ -837,15 +853,23 @@ mod tests {
     }
 
     #[test]
-    fn reset_alert_rects_sit_centered_in_the_pad_with_confirm_right() {
-        let pad = deck_layout(800.0, 600.0, DeckView::Pad).pad;
-        let r = reset_alert_rects(pad);
+    fn reset_alert_rects_size_to_content_in_the_window() {
+        let win = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 800.0,
+            h: 600.0,
+        };
+        let text_h = reset_alert_text_h(22.4);
+        let r = reset_alert_rects(win, text_h);
 
-        assert!(approx(r.panel.x + r.panel.w / 2.0, pad.x + pad.w / 2.0));
-        assert!(approx(r.panel.y + r.panel.h / 2.0, pad.y + pad.h / 2.0));
-        assert!(r.panel.x >= pad.x && r.panel.y >= pad.y);
-        assert!(r.panel.x + r.panel.w <= pad.x + pad.w + 0.5);
-        assert!(r.panel.y + r.panel.h <= pad.y + pad.h + 0.5);
+        assert!(approx(r.panel.x + r.panel.w / 2.0, win.x + win.w / 2.0));
+        assert!(approx(r.panel.y + r.panel.h / 2.0, win.y + win.h / 2.0));
+        assert!(r.panel.x >= win.x && r.panel.y >= win.y);
+        assert!(r.panel.x + r.panel.w <= win.x + win.w + 0.5);
+        assert!(r.panel.y + r.panel.h <= win.y + win.h + 0.5);
+        assert!(r.panel.h >= text_h + r.cancel.h);
+        assert!(r.cancel.y >= r.panel.y + text_h - 0.5);
 
         for b in [r.cancel, r.confirm] {
             assert!(b.x >= r.panel.x && b.y >= r.panel.y);
@@ -864,7 +888,7 @@ mod tests {
             reset_alert_hit(&r, r.confirm.x + r.confirm.w / 2.0, r.confirm.y + r.confirm.h / 2.0),
             Some(ResetHit::Confirm)
         );
-        assert_eq!(reset_alert_hit(&r, pad.x + 4.0, pad.y + 4.0), None);
+        assert_eq!(reset_alert_hit(&r, win.x + 4.0, win.y + 4.0), None);
     }
 
 

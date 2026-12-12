@@ -374,3 +374,12 @@ Not done; no packages installed.
 - 原因: 記号ごとに one-key キーマップへ差し替えて押していたが、Hyprland の仮想キーボードのキーマップ適用は非同期で、切り替えと押下が競合する（同一バッチ内の切替+押下は同期的に効くが、分離するし待つほど壊れる）。
 - 修正 (`duodeck-vk`): 起動時に US キーマップ文字列へ ¥£• を固定キーコード 242/243/244（xkb `<I250>`–`<I252>`、数値キーシム `0xa5`/`0xa3`/`0x1002022`）として一度だけ登録し、記号は押下だけで出す。切替自体を無くした。文字列の検証は libxkbcommon で実施（`xkb::Keymap::new_from_string` のダンプで各コードのキーシムを確認。ホストの `xkbcomp` バイナリは名前解決の癖が違うため使わないこと）。
 - 検証: 実機で通常文字＋¥£• 連打がすべて正しく出ることを確認。
+
+## GPUI-Kit 移行 + vendor patch (2026-12-13 JST)
+
+- gpui-pre 0.3.16 + gpui-kit 0.13.0 を採用済み。Modes切替は Kit TabBar (underline)、丸ボタンとバーウィジェットは Lucide アイコン (AllAssets)、ファクトリーリセット確認は duodeck 内のパネルから実行する (commits 8d29b6c / 0379933 / 0acbd14 / 647d71b、QML側トリガーは duolinux b2c8ee3)。
+- vendor patch 再適用手順 (gpui-pre バージョンアップ時): 1) 新しい crates.io の gpui-pre-linux を `vendor/gpui-pre-linux` に複製して [patch.crates-io] を向ける。2) `patches/0001`〜`0004` を順に適用し、コンフリクトしたら手で移植する。3) `cargo test -p duodeck-core` + cross build + 実機スモーク (起動/タッチ/表示・非表示/パネル上の再restack)。
+- 既知の描画癖 (gpui-pre 0.3.16): 新規サブツリーの最初のテキスト要素が描画されないことがある。各要素を同色で二重に描いて回避している (`render_reset_alert` 参照)。Kit Alert の TextView は deck の配置文脈でレイアウトが崩れるため不採用。Lucide SVG アイコンも同種のサブツリーでは描けないことがあり、警告▲は文字グリフで代替した。
+- リセット確認の Confirm 実行 (duo-factory-reset) は実機で未検証 (ロックパターンを実際に消す破壊的操作のため、タップ検証はオーナー確認待ち)。表示とフラグ経路は検証済み。
+- 残り画面の棚卸し (2026-12-13、scout監査): 候補バー/legend/キーキャップ/compact pad_view は全て手書き据置きで確定。Kit候補 (List/Kbd/Tag/Badge/Button) は固定高 (20〜44px) とテーマ依存の見た目で、deckの固定ジオメトリ (ストリップ50px、キー行82px) と手動hit-testに合わない。Buttonは高さ20/24/32px＋ホバー/フォーカス状態が合成マウスと競合するため不採用。Tabsの「固定高Kit chromeを大きいスロットに置き、タップは手動hit-test」は唯一の実績パターン。
+- レビュー指摘の修正 (2026-12-13): vendor移植で落ちていた restack drawガードと layer表示/非表示フックを復元し `patches/0005` として記録。リセットパネルはウィンドウ中央＋コンテンツ高で計算するよう変更 (Keys画面でも警告がはみ出さない)。Pad画面のモードタブがトラックパッド右端を食っていたのを是正。変換中のTabsは非表示。フラグ検知時の表示呼び出しと指状態クリア、compactモードでのフラグ消費を修正。Settingsボタンはタッチ後にパネルを閉じる。実機での hide/show・restack・タブ/アラートのタップ確認は残っている。

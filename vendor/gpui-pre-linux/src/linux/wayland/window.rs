@@ -146,6 +146,8 @@ pub struct WaylandWindowState {
     /// Set around a layer-shell restack so a Closed from the old role is ignored.
     ignore_next_layer_closed: bool,
     restack_pending: bool,
+    /// Layer surface parked off-output via `set_layer_visible(false)`.
+    layer_hidden: bool,
 }
 
 pub enum WaylandSurfaceState {
@@ -681,6 +683,7 @@ impl WaylandWindowState {
             accesskit_adapter: None,
             ignore_next_layer_closed: false,
             restack_pending: false,
+            layer_hidden: false,
         })
     }
 
@@ -931,6 +934,8 @@ impl WaylandWindow {
         if is_layer_shell {
             let ptr = this.0.clone();
             crate::layer_restack::set_hook(move || ptr.restack_layer_surface());
+            let ptr = this.0.clone();
+            crate::layer_visibility::set_hook(move |visible| ptr.set_layer_visible(visible));
         }
 
         // Kick things off
@@ -971,11 +976,16 @@ impl WaylandWindowStatePtr {
         let height = ls.height;
         let output = ls.output.clone();
         let old_layer_surface = ls.layer_surface.clone();
+        let hidden = state.layer_hidden;
 
         // Detach any buffer before dropping the role. A later commit of the
         // new role with a buffer still attached, before the first configure,
         // is a protocol error (Hyprland: "layerSurface was not configured,
         // but a buffer was attached") and kills the client.
+        // GPUI must not present a frame between the new role's first commit
+        // and its Configure: attaching a buffer first is a protocol error.
+        // Pretend the window is unconfigured; Configure draws the first frame.
+        self.frame_loop.set(FrameLoop::Unconfigured);
         state.ignore_next_layer_closed = true;
         state.restack_pending = true;
         // Unmap first (null attach + commit) so the new role's first commit
@@ -1011,6 +1021,11 @@ impl WaylandWindowStatePtr {
         if let Some(exclusive_edge) = exclusive_edge {
             WaylandSurfaceState::apply_exclusive_edge(&layer_surface, anchor, exclusive_edge);
         }
+        if hidden {
+            layer_surface.set_anchor(super::layer_shell::wayland_anchor(Anchor::TOP | Anchor::LEFT));
+            layer_surface.set_margin(10000, 0, 0, 0);
+            layer_surface.set_exclusive_zone(-1);
+        }
 
         state.surface_state = WaylandSurfaceState::LayerShell(WaylandLayerSurfaceState {
             layer_surface,
@@ -1028,6 +1043,55 @@ impl WaylandWindowStatePtr {
         state.surface.commit();
         // ignore_next_layer_closed / restack_pending stay set until Configure
         // (or a stale Closed) so a second remake cannot start mid-handshake.
+    }
+
+    /// Park the layer surface far below its output (hidden) or restore the
+    /// original anchor, margin and exclusive zone. The surface keeps its
+    /// size, renderer and app state, so showing again needs no relayout.
+    pub fn set_layer_visible(&self, visible: bool) {
+        let mut state = self.state.borrow_mut();
+        if state.restack_pending {
+            // The restack recreates the role and applies the hidden geometry.
+            return;
+        }
+        let WaylandSurfaceState::LayerShell(ls) = &state.surface_state else {
+            return;
+        };
+        if state.layer_hidden == !visible {
+            return;
+        }
+
+        let layer_surface = ls.layer_surface.clone();
+        let anchor = ls.anchor;
+        let margin = ls.margin;
+        let exclusive_zone = ls.exclusive_zone;
+        let exclusive_edge = ls.exclusive_edge;
+
+        if visible {
+            layer_surface.set_anchor(super::layer_shell::wayland_anchor(anchor));
+            match margin {
+                Some(margin) => layer_surface.set_margin(
+                    f32::from(margin.0) as i32,
+                    f32::from(margin.1) as i32,
+                    f32::from(margin.2) as i32,
+                    f32::from(margin.3) as i32,
+                ),
+                None => layer_surface.set_margin(0, 0, 0, 0),
+            }
+            layer_surface
+                .set_exclusive_zone(exclusive_zone.map(|zone| f32::from(zone) as i32).unwrap_or(0));
+            if let Some(edge) = exclusive_edge {
+                WaylandSurfaceState::apply_exclusive_edge(&layer_surface, anchor, edge);
+            }
+        } else {
+            // Only anchor the top-left corner and push the surface past the
+            // tallest panel; the compositor stops showing and hit-testing it.
+            layer_surface.set_anchor(super::layer_shell::wayland_anchor(Anchor::TOP | Anchor::LEFT));
+            layer_surface.set_margin(10000, 0, 0, 0);
+            layer_surface.set_exclusive_zone(-1);
+        }
+        state.surface.commit();
+        state.layer_hidden = !visible;
     }
 
     pub(crate) fn current_layer_surface_id(&self) -> Option<ObjectId> {
@@ -2193,6 +2257,13 @@ impl PlatformWindow for WaylandWindow {
     fn draw(&self, scene: &Scene) {
         let mut state = self.borrow_mut();
         let state = &mut *state;
+        if state.restack_pending {
+            // A frame now would attach a buffer to the recreated layer
+            // surface before its Configure ("layerSurface was not
+            // configured, but a buffer was attached"). Configure redraws.
+            state.redraw_requested = true;
+            return;
+        }
         let Some(renderer) = &mut state.renderer else {
             return;
         };

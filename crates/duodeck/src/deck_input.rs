@@ -20,7 +20,16 @@ impl Keyboard {
         };
         if self.reset_alert {
             self.pad_fingers.insert(id, PadTarget::Ignored);
-            let rects = duodeck_core::deck::reset_alert_rects(deck.pad);
+            let win = duodeck_core::layout::Rect {
+                x: 0.0,
+                y: 0.0,
+                w: deck.width,
+                h: deck.height,
+            };
+            let rects = duodeck_core::deck::reset_alert_rects(
+                win,
+                duodeck_core::deck::reset_alert_text_h(self.font_px() * 0.8),
+            );
             match duodeck_core::deck::reset_alert_hit(&rects, x, y) {
                 Some(duodeck_core::deck::ResetHit::Confirm) => {
                     self.reset_alert = false;

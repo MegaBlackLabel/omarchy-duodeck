@@ -304,23 +304,25 @@ impl Keyboard {
             let _ = std::fs::create_dir_all(&dir);
             dir.join("reset-alert.request")
         };
-        let reset_task = cx.spawn(async move |this, cx| loop {
-            cx.background_executor()
-                .timer(Duration::from_millis(1000))
-                .await;
-            if reset_flag.exists() {
-                let _ = std::fs::remove_file(&reset_flag);
-                let _ = this.update(cx, |this, cx| {
-                    if !this.reset_alert {
-                        this.reset_alert = true;
-                        this.visibility = this.visibility.show();
-                        this.set_visibility(this.visibility, cx);
-                        cx.notify();
-                    }
-                });
-            }
-        });
-        k._tasks.push(reset_task);
+        if k.full {
+            let reset_task = cx.spawn(async move |this, cx| loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(1000))
+                    .await;
+                if reset_flag.exists() {
+                    let _ = std::fs::remove_file(&reset_flag);
+                    let _ = this.update(cx, |this, cx| {
+                        if !this.reset_alert {
+                            this.reset_alert = true;
+                            this.deck_cancel(cx);
+                            this.set_visibility(Visibility::Shown, cx);
+                            cx.notify();
+                        }
+                    });
+                }
+            });
+            k._tasks.push(reset_task);
+        }
 
         // SIGUSR1 shows the deck, SIGUSR2 hides it (wvkbd convention). The
         // handler only records the signal; the surface is touched here.
