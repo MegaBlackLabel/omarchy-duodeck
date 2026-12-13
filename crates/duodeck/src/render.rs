@@ -235,6 +235,12 @@ impl Render for crate::keyboard::Keyboard {
                     return with_mouse(root.child(alert), cx);
                 }
             }
+            if self.settings.open {
+                if let Some(d) = &self.deck {
+                    let settings = crate::settings_view::render_settings(self, d);
+                    return with_mouse(root.child(settings), cx);
+                }
+            }
             let deck = crate::deck_view::render_deck(self);
             return with_mouse(root.child(deck), cx);
         }

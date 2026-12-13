@@ -91,10 +91,11 @@ pub struct Keyboard {
     pub font_scale: f32,
     pub visibility: Visibility,
     pub reset_alert: bool,
+    pub settings: crate::settings_view::SettingsState,
     keys_height: f32,
     keys_mode: Option<Mode>,
     theme_watcher: ThemeWatcher,
-    _tasks: Vec<Task<()>>,
+    pub(crate) _tasks: Vec<Task<()>>,
 }
 
 impl Keyboard {
@@ -184,6 +185,7 @@ impl Keyboard {
             font_scale,
             visibility: Visibility::Shown,
             reset_alert: false,
+            settings: Default::default(),
             keys_height: 0.0,
             keys_mode: None,
             theme_watcher: ThemeWatcher::new(duodeck_core::theme::theme_dir()),
@@ -304,6 +306,7 @@ impl Keyboard {
             let _ = std::fs::create_dir_all(&dir);
             dir.join("reset-alert.request")
         };
+        let settings_flag = reset_flag.with_file_name("settings.request");
         if k.full {
             let reset_task = cx.spawn(async move |this, cx| loop {
                 cx.background_executor()
@@ -312,12 +315,15 @@ impl Keyboard {
                 if reset_flag.exists() {
                     let _ = std::fs::remove_file(&reset_flag);
                     let _ = this.update(cx, |this, cx| {
-                        if !this.reset_alert {
-                            this.reset_alert = true;
-                            this.deck_cancel(cx);
-                            this.set_visibility(Visibility::Shown, cx);
-                            cx.notify();
-                        }
+                        this.raise_reset_alert(cx);
+                    });
+                }
+                if settings_flag.exists() {
+                    let _ = std::fs::remove_file(&settings_flag);
+                    let _ = this.update(cx, |this, cx| {
+                        this.settings.open = true;
+                        this.refresh_settings(cx);
+                        cx.notify();
                     });
                 }
             });
@@ -562,7 +568,7 @@ impl Keyboard {
             match phase {
                 RawTouchPhase::Down => self.deck_down(id, x, y, cx),
                 RawTouchPhase::Motion => self.deck_motion(id, x, y, cx),
-                RawTouchPhase::Up => self.deck_up(id, cx),
+                RawTouchPhase::Up => self.deck_up(id, x, y, cx),
                 RawTouchPhase::Cancel => self.deck_cancel(cx),
             }
             cx.notify();

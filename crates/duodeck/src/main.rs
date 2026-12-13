@@ -10,6 +10,7 @@ mod legend_view;
 mod pad;
 mod pad_view;
 mod render;
+mod settings_view;
 mod signals;
 mod status_watch;
 
@@ -38,6 +39,53 @@ fn main() {
             None,
             cx,
         );
+        // Omarchy palette onto the Kit theme tokens: Kit components
+        // render in Omarchy colors (sizes/padding stay Kit defaults).
+        {
+            let c = &mut gpui_kit::component::theme::Theme::global_mut(cx).colors;
+            let bg: gpui::Hsla = gpui::rgba(theme.panel_bg.to_u32_rgba()).into();
+            let fg: gpui::Hsla = gpui::rgba(theme.text.to_u32_rgba()).into();
+            let dim: gpui::Hsla = gpui::rgba(theme.text_dim.to_u32_rgba()).into();
+            let accent: gpui::Hsla = gpui::rgba(theme.accent.to_u32_rgba()).into();
+            let fill: gpui::Hsla = gpui::rgba(theme.key_fill.to_u32_rgba()).into();
+            let fill_pressed: gpui::Hsla = gpui::rgba(theme.key_fill_pressed.to_u32_rgba()).into();
+            let toggled: gpui::Hsla = gpui::rgba(theme.key_toggled.to_u32_rgba()).into();
+            let border_c: gpui::Hsla = gpui::rgba(theme.key_border.to_u32_rgba()).into();
+            let danger: gpui::Hsla = gpui::rgba(0xe06c75ff).into();
+            c.background = bg;
+            c.foreground = fg;
+            c.accent = accent;
+            c.accent_foreground = bg;
+            c.primary = accent;
+            c.primary_foreground = bg;
+            c.muted = dim;
+            c.muted_foreground = dim;
+            c.border = border_c;
+            c.ring = accent;
+            c.danger = danger;
+            c.button = fill;
+            c.button_foreground = fg;
+            c.button_hover = fill_pressed;
+            c.button_active = toggled;
+            c.button_secondary = fill;
+            c.button_secondary_foreground = fg;
+            c.button_secondary_hover = fill_pressed;
+            c.button_secondary_active = toggled;
+            c.button_primary = accent;
+            c.button_primary_foreground = bg;
+            c.button_primary_hover = accent;
+            c.button_primary_active = accent;
+            c.button_danger = danger;
+            c.button_danger_foreground = fg;
+            c.button_danger_hover = danger;
+            c.button_danger_active = danger;
+            c.button_info = accent;
+            c.button_info_foreground = bg;
+            c.button_success = accent;
+            c.button_success_foreground = bg;
+            c.button_warning = danger;
+            c.button_warning_foreground = fg;
+        }
         let touches: Rc<RefCell<VecDeque<gpui_linux::raw_touch::RawTouch>>> =
             Rc::new(RefCell::new(VecDeque::new()));
         let (touch_tx, touch_rx) = async_channel::unbounded::<()>();

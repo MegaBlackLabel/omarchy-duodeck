@@ -56,8 +56,9 @@ pub fn parse_lock_cfg(json: &str) -> Option<LockCfg> {
     })
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum GovernorMode {
+    #[default]
     Performance,
     Balanced,
     Powersave,

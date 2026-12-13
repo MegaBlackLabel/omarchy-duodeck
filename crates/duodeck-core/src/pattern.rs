@@ -6,8 +6,9 @@
 //! double-draw flow. Rendering and the `duo-pattern-client` process
 //! live in the app crate; this module is only the state machine.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum PatternMode {
+    #[default]
     Verify,
     Set,
     Change,
@@ -26,6 +27,7 @@ pub enum SubmitOutcome {
     ReadyVerify(String),
 }
 
+#[derive(Clone, Debug, Default)]
 pub struct PatternFlow {
     mode: PatternMode,
     first: Option<String>,
@@ -39,6 +41,10 @@ impl PatternFlow {
     pub fn set_mode(&mut self, mode: PatternMode) {
         self.mode = mode;
         self.first = None;
+    }
+
+    pub fn mode(&self) -> PatternMode {
+        self.mode
     }
 
     pub fn submit(&mut self, seq: &[usize]) -> SubmitOutcome {
@@ -266,5 +272,13 @@ mod tests {
             f.submit(&[1, 2, 3, 4, 5, 6]),
             SubmitOutcome::ReadyChange("2-3-4-5-6-7".to_string())
         );
+    }
+
+    #[test]
+    fn flow_mode_reports_current_mode() {
+        let mut f = PatternFlow::default();
+        assert_eq!(f.mode(), PatternMode::Verify);
+        f.set_mode(PatternMode::Change);
+        assert_eq!(f.mode(), PatternMode::Change);
     }
 }

@@ -9,11 +9,22 @@ use duodeck_core::deck::{deck_hit, DeckHit, DeckView, RoundButton, StripItem, Ti
 use duodeck_core::keys::{Modifier, Named};
 use duodeck_core::trackpad::{Flick, PointerOut};
 use duodeck_core::layout::KeyAction;
+use duodeck_core::visibility::Visibility;
 
 use crate::keyboard::{Keyboard, Mode};
 use crate::pad::PadTarget;
 
 impl Keyboard {
+
+    pub fn raise_reset_alert(&mut self, cx: &mut Context<Keyboard>) {
+        if self.reset_alert {
+            return;
+        }
+        self.reset_alert = true;
+        self.deck_cancel(cx);
+        self.set_visibility(Visibility::Shown, cx);
+        cx.notify();
+    }
     pub fn deck_down(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Keyboard>) {
         let Some(deck) = self.deck.clone() else {
             return;
@@ -46,6 +57,11 @@ impl Keyboard {
                 }
                 None => {}
             }
+            return;
+        }
+        if self.settings.open {
+            self.pad_fingers.insert(id, PadTarget::Ignored);
+            self.settings_down(id, x, y, cx);
             return;
         }
         if !self.composing() && self.post_space_hint() && deck.strip.contains(x, y) {
@@ -103,6 +119,9 @@ impl Keyboard {
     }
 
     pub fn deck_motion(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Keyboard>) {
+        if self.settings.open && self.settings_motion(id, x, y, cx) {
+            return;
+        }
         if self.cand_slide.active_for(id) {
             self.cand_motion(id, x, y);
             cx.notify();
@@ -120,7 +139,10 @@ impl Keyboard {
         }
     }
 
-    pub fn deck_up(&mut self, id: i64, cx: &mut Context<Keyboard>) {
+    pub fn deck_up(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Keyboard>) {
+        if self.settings.open && self.settings_up(id, x, y, cx) {
+            return;
+        }
         if let Some(kind) = self.cand_up(id) {
             self.apply_candidate(kind);
             cx.notify();
@@ -274,8 +296,11 @@ impl Keyboard {
     fn round_action(&mut self, b: RoundButton, cx: &mut Context<Keyboard>) {
         match b {
             RoundButton::Settings => {
-                let cmd = self.config.settings_command.clone();
-                self.run_on_main("settings", &cmd, None);
+                self.settings.open = !self.settings.open;
+                if self.settings.open {
+                    self.refresh_settings(cx);
+                }
+                cx.notify();
             }
             // Close tries a notification dismissal first (synchronous
             // IPC; Escape does not dismiss cards, and layer presence

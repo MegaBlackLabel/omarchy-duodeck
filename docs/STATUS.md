@@ -385,3 +385,14 @@ Not done; no packages installed.
 - レビュー指摘の修正 (2026-12-13): vendor移植で落ちていた restack drawガードと layer表示/非表示フックを復元し `patches/0005` として記録。リセットパネルはウィンドウ中央＋コンテンツ高で計算するよう変更 (Keys画面でも警告がはみ出さない)。Pad画面のモードタブがトラックパッド右端を食っていたのを是正。変換中のTabsは非表示。フラグ検知時の表示呼び出しと指状態クリア、compactモードでのフラグ消費を修正。Settingsボタンはタッチ後にパネルを閉じる。実機での hide/show・restack・タブ/アラートのタップ確認は残っている。
 - 訂正 (2026-12-13): Pad画面のモードタブはオーナー希望により元のフルサイズ (ストリップ高50px、Closeに右揃え) に戻した。トラックパッド右端との重なりは仕様として受容する。
 - Kit Button 採用 (2026-12-13): アラートのCancel/Resetは Large、丸ボタンとモードボタンはアイコン専用Customサイズ (直径は従来の丸と同じ) + 円形、ストリップのEsc/Tab/^C等とワークスペース番号は Medium をセルいっぱいに表示。内部マージンは gpui-kit のサイズトークンに従い、色は deck テーマを上書きで合わせた。Menu/Tileセル・タイル・キーキャップは従来どおり手書き。
+
+## GPUI Settings 画面への移行完了 (2026-12-13 JST)
+
+- 設定画面 (歯車ボタン) は duodeck 内 GPUI で描画する自前実装に移行完了。6タブ: Lock / Pattern / Power / Factory Reset / Shortcuts / Buttons。歯車は内部で設定を開閉する。旧 QML プラグイン `duo.settings` は 2026-12-13 に実機 (`~/.config/omarchy/plugins/`、`shell.json`、デスクトップエントリ) と omarchy-duolinux overlay の両方から撤去済み (実機バックアップは `~/retired-qml-20261213/`、QS の再読み込み/再ログインで完全反映)。
+- Lock/Power は既存 helper (`duo-lock-config` / `duo-governor-config`) を background_executor 経由で実行。Factory Reset は既存アラート表示から `duo-factory-reset --settings --yes`。
+- Shortcuts: `duo-pins-config` のピン一覧 (最大6) をトグル。ピン済みは Pin、未ピン状態は PinOff アイコンで表示。行ドラッグでスクロール。
+- Buttons: `duo-buttons-config` のレイヤー (`plain`/`window`/`move`/`workspace`) ごとにバインディングを表示。上書き済みはアクセント色。Edit でプリセット選択行を開き、プリセットは循環ボタンで切り替え、Apply で適用、Reset で既定に戻す。`duodeck-core::settings` (parse/render/preset catalog、TDD)。
+- Pattern: `duo-pattern-client` を子プロセスとして常駐させ JSON 行プロトコルで通信 (`status`/`verify`/`set`/`change`)。3x3ドットはタッチドラッグで描画し、`duodeck-core::pattern` の adjacency/補間/二重描画フロー (`PatternFlow`) で処理する。`pattern_invisible` は Lock タブのトグルがそのまま効く。線分描画は未実装 (ドットのみ)。ロック中の残り秒数はポーリングでカウントダウン表示。
+- 座標系の注意: GPUI の viewport は物理ピクセル (1280x960) で返るため、タッチ注入での確認は物理座標で行うこと (論理 800x600 で割ると半分ずれる)。
+- 検証 (2026-12-13, 実機): core 190 tests pass。aarch64 cross build 成功 (sha256 `8a8c30ac…`)、全タブを uinput 仮想タッチ (`vt-b1` を DP-1 に live map) で開いて grim 確認。Pattern は短い描画で `Use 4+ dots` の拒否経路まで確認 (実パターンの verify/change 成功経路は未検証: 実パターンを推測で送るとロックアウトに数えるため)。
+- 残り: (1) Pattern の成功経路はオーナーの実機タップ確認待ち、(2) コミットはオーナー承認後。
