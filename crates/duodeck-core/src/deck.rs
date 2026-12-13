@@ -392,22 +392,21 @@ pub fn deck_layout_opts(
             ];
 
             // Mode tabs sit in the right column where the keyboard round
-            // used to be. They must clear the pad's right edge, so they
-            // shrink below strip height when the margin is tight.
+            // used to be, right-aligned with the Close round below. The
+            // pair overlaps the pad's right slice by design (owner
+            // preference for full-size tap targets).
             let tab_gap = 0.006 * w;
-            let avail = 0.9894 * w - (pad.x + pad.w);
-            let side = strip.h.min(((avail - tab_gap) / 2.0).max(28.0));
             let pad_tab = Rect {
-                x: 0.9894 * w - side,
-                y: 0.7487 * h - side / 2.0,
-                w: side,
-                h: side,
+                x: 0.9248 * w + d / 2.0 - strip.h,
+                y: 0.7487 * h - strip.h / 2.0,
+                w: strip.h,
+                h: strip.h,
             };
             let keys_tab = Rect {
-                x: pad_tab.x - tab_gap - side,
+                x: pad_tab.x - tab_gap - strip.h,
                 y: pad_tab.y,
-                w: side,
-                h: side,
+                w: strip.h,
+                h: strip.h,
             };
             let mode_tabs = (keys_tab, pad_tab);
 
@@ -823,14 +822,12 @@ mod tests {
             close.y
         );
         assert!(
-            keys_tab.x >= l.pad.x + l.pad.w - 0.5,
-            "keys tab {} must clear the pad (right edge {})",
-            keys_tab.x,
-            l.pad.x + l.pad.w
+            approx(pad_tab.x + pad_tab.w, close.x + close.w),
+            "tabs right edge should align with the close round"
         );
         assert!(
-            pad_tab.x + pad_tab.w <= 0.9894 * 800.0 + 0.5,
-            "tabs must hug the right edge inside the window"
+            keys_tab.x + keys_tab.w <= pad_tab.x + 0.5,
+            "keys tab sits left of pad tab"
         );
     }
 
