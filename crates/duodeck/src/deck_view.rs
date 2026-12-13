@@ -156,9 +156,20 @@ pub fn render_deck(k: &Keyboard) -> Div {
                     } else {
                         (k.theme.key_fill.to_u32_rgba(), k.theme.text.to_u32_rgba(), None)
                     };
+                    let txt_size = if matches!(item, StripItem::Workspace(_)) {
+                        k.font_px()
+                    } else {
+                        k.small_font_px() * 1.15
+                    };
                     let mut btn = gpui_kit::component::button::Button::new(id)
                         .with_size(gpui_kit::component::Size::Medium)
-                        .label(item.label())
+                        .child(
+                            div()
+                                .text_size(px(txt_size))
+                                .font_family(family.clone())
+                                .font_weight(weight)
+                                .child(item.label()),
+                        )
                         .secondary()
                         .bg(rgba(bg))
                         .text_color(rgba(fg));
