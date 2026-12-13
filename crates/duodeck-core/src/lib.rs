@@ -17,3 +17,5 @@ pub mod hypr;
 pub mod legend;
 pub mod candidates;
 pub mod apps;
+pub mod settings;
+pub mod pattern;
