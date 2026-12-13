@@ -145,9 +145,9 @@ pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
         },
         content: Rect {
             x: rail_w,
-            y: 0.0,
+            y: 116.0,
             w: w - rail_w,
-            h,
+            h: h - 116.0,
         },
     }
 }
@@ -393,7 +393,7 @@ fn reset_button_rect(c: Rect) -> Rect {
         x: c.x + (c.w - 560.0) / 2.0,
         y: c.y + 280.0,
         w: 560.0,
-        h: 64.0,
+        h: 84.0,
     }
 }
 
@@ -548,28 +548,55 @@ fn render_lock_view(
             form = form.child(
                 gpui_kit::component::form::field().label_fn(make_label(*label)).child(
                     gpui_kit::component::input::NumberInput::new(&inputs[i])
-                        .with_size(gpui_kit::component::Size::Size(px(42.)))
+                        .with_size(gpui_kit::component::Size::Size(px(38.)))
                         .w(px(340.))
-                        .h(px(79.)),
+                        .h(px(96.)),
                 ),
             );
         }
     }
     let switch_kb = kb.clone();
+    let switch_now = !cfg.pattern_invisible;
+    use gpui::InteractiveElement as _;
     form = form.child(
         gpui_kit::component::form::field()
             .label_fn(make_label("Hide pattern lines"))
             .child(
-                gpui_kit::component::switch::Switch::new("settings-hide-lines")
-                    .with_size(gpui_kit::component::Size::Large)
-                    .checked(cfg.pattern_invisible)
-                    .on_click(move |checked, _window, cx| {
+                div()
+                    .id("settings-hide-lines-switch")
+                    .relative()
+                    .w(px(176.))
+                    .h(px(96.))
+                    .rounded(px(48.))
+                    .bg(rgba(if cfg.pattern_invisible {
+                        k.theme.accent.to_u32_rgba()
+                    } else {
+                        k.theme.key_fill.to_u32_rgba()
+                    }))
+                    .border_1()
+                    .border_color(rgba(k.theme.text_dim.to_u32_rgba()))
+                    .cursor_pointer()
+                    .on_click(move |_ev, _window, cx| {
                         if let Some(this) = switch_kb.upgrade() {
                             let _ = this.update(cx, |this, cx| {
-                                this.set_pattern_invisible(*checked, cx);
+                                this.set_pattern_invisible(switch_now, cx);
                             });
                         }
-                    }),
+                    })
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(if cfg.pattern_invisible {
+                                176. - 88. - 4.
+                            } else {
+                                4.
+                            }))
+                            .top(px(4.))
+                            .w(px(88.))
+                            .h(px(88.))
+                            .rounded(px(44.))
+                            .bg(rgba(0xffffffff)),
+                    ),
             ),
     );
     root = root.child(
@@ -659,7 +686,7 @@ fn render_power_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         k.theme.text_dim.to_u32_rgba(),
         false,
         x0,
-        c.y + 132.0 + 2.0 * 88.0 + 64.0 + 16.0,
+        c.y + 132.0 + 2.0 * 108.0 + 84.0 + 16.0,
         cw,
     ));
     root
@@ -751,9 +778,9 @@ fn settings_list_rect(c: Rect, tab: SettingsTab) -> Rect {
         },
         SettingsTab::Buttons => Rect {
             x: c.x + 32.0,
-            y: c.y + 172.0,
+            y: c.y + 232.0,
             w: c.w - 64.0,
-            h: 700.0,
+            h: 596.0,
         },
         _ => Rect {
             x: 0.0,
@@ -797,9 +824,9 @@ fn power_button_rect(c: Rect, i: usize) -> Rect {
     let w = (c.w - 64.0) * 0.6;
     Rect {
         x: c.x + (c.w - w) / 2.0,
-        y: c.y + 132.0 + i as f32 * 88.0,
+        y: c.y + 132.0 + i as f32 * 108.0,
         w,
-        h: 64.0,
+        h: 84.0,
     }
 }
 
@@ -932,24 +959,38 @@ fn render_buttons_view(
             let name_dd = name.clone();
             let overridden = binding.overridden;
             let catalog_dd = catalog.clone();
-            let dd = gpui_kit::component::button::DropdownButton::new(format!(
+            use gpui_kit::component::menu::DropdownMenu as _;
+            let dd = gpui_kit::component::button::Button::new(format!(
                 "btn-dd-{layer_name}-{name}"
             ))
-            .button(
-                gpui_kit::component::button::Button::new(format!("btn-cur-{name}"))
-                    .secondary()
+            .secondary()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .w_full()
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .text_size(px(content_btn_px(k.font_px())))
                             .font_family(family.clone())
                             .text_color(rgba(label_color))
-                            .w(px(620.))
                             .truncate()
                             .child(current_label),
                     )
-                    .w(px(640.))
-                    .h(px(101.)),
+                    .child(
+                        gpui_kit::component::Icon::new(
+                            gpui_kit::assets::IconName::ChevronDown,
+                        )
+                        .size(px(40.))
+                        .text_color(rgba(fg)),
+                    ),
             )
+            .w(px(640.))
+            .h(px(101.))
+            .pl(px(20.))
+            .pr(px(20.))
             .dropdown_menu(move |menu, _window, _cx| {
                 let mut menu = menu;
                 for preset in &catalog_dd {
@@ -1046,7 +1087,7 @@ fn render_buttons_view(
             fg,
             false,
             x0,
-            c.y + 888.0,
+            area.y - 56.0,
             cw,
         ));
     }
@@ -1092,14 +1133,14 @@ impl std::fmt::Debug for PatternClient {
 fn pattern_geometry(c: Rect) -> (f32, f32, f32) {
     let size = 560.0;
     let cx = c.x + c.w / 2.0;
-    let top = c.y + 210.0;
+    let top = c.y + 202.0;
     (cx - size / 2.0, top, size / 2.0)
 }
 
 fn pattern_change_again_rect(c: Rect) -> Rect {
     Rect {
         x: c.x + c.w / 2.0 - 110.0,
-        y: c.y + 800.0,
+        y: c.y + 792.0,
         w: 220.0,
         h: 48.0,
     }
@@ -1543,6 +1584,43 @@ mod tests {
         };
         let r = reset_button_rect(c);
         assert!((r.x - (c.x + (c.w - r.w) / 2.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn content_starts_below_close_button() {
+        let lay = settings_layout(1280.0, 960.0);
+        // Close occupies y 16..100; content begins 16px below it.
+        assert!((lay.content.y - 116.0).abs() < 0.01);
+        assert!((lay.content.h - 844.0).abs() < 0.01);
+        assert!(lay.content.y >= lay.close.y + lay.close.h + 15.0);
+    }
+
+    #[test]
+    fn power_and_reset_buttons_match_close_height() {
+        let lay = settings_layout(1280.0, 960.0);
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 844.0,
+        };
+        assert!((power_button_rect(c, 0).h - lay.close.h).abs() < 0.01);
+        assert!((reset_button_rect(c).h - lay.close.h).abs() < 0.01);
+    }
+
+    #[test]
+    fn buttons_list_clears_layer_row_by_one_button() {
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 844.0,
+        };
+        let layer_bottom = buttons_layer_rect(c, 0).y + buttons_layer_rect(c, 0).h;
+        let area = settings_list_rect(c, SettingsTab::Buttons);
+        // One layer-button height (64px) of margin below the layer row.
+        assert!((area.y - layer_bottom - 64.0).abs() < 0.01);
+        assert!(area.y + area.h <= c.h - 16.0);
     }
 }
 
