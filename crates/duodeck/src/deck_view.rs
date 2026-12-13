@@ -400,28 +400,32 @@ pub fn render_reset_alert(
     let weight = FontWeight(k.config.font_weight as f32);
     let cr = k.config.corner_radius;
     let mut root = div().absolute().left(px(0.)).top(px(0.)).size_full();
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(0.))
-            .top(px(dy_off))
-            .w(px(deck.width))
-            .h(px(deck.height))
-            .rounded(px(cr * 2.0))
-            .bg(rgba(0x00000099)),
-    );
-    root = root.child(
-        div()
-            .absolute()
-            .left(px(r.panel.x))
-            .top(px(r.panel.y + dy_off))
-            .w(px(r.panel.w))
-            .h(px(r.panel.h))
-            .rounded(px(cr * 2.0))
-            .bg(rgba(k.theme.key_fill.to_u32_rgba()))
-            .border_1()
-            .border_color(rgba(0xe06c7580)),
-    );
+    // Backdrop and panel are also emitted twice: in Keys view the
+    // first copies are dropped by the same paint bug (see below).
+    for _dup in 0..2 {
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(dy_off))
+                .w(px(deck.width))
+                .h(px(deck.height))
+                .rounded(px(cr * 2.0))
+                .bg(rgba(0x00000099)),
+        );
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(r.panel.x))
+                .top(px(r.panel.y + dy_off))
+                .w(px(r.panel.w))
+                .h(px(r.panel.h))
+                .rounded(px(cr * 2.0))
+                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                .border_1()
+                .border_color(rgba(0xe06c7580)),
+        );
+    }
     // This GPUI build drops the first painting of each text element in
     // a fresh subtree; emit each element twice (same color) so it
     // paints on the same frame.
