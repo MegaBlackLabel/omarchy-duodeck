@@ -396,3 +396,13 @@ Not done; no packages installed.
 - 座標系の注意: GPUI の viewport は物理ピクセル (1280x960) で返るため、タッチ注入での確認は物理座標で行うこと (論理 800x600 で割ると半分ずれる)。
 - 検証 (2026-12-13, 実機): core 190 tests pass。aarch64 cross build 成功 (sha256 `8a8c30ac…`)、全タブを uinput 仮想タッチ (`vt-b1` を DP-1 に live map) で開いて grim 確認。Pattern は短い描画で `Use 4+ dots` の拒否経路まで確認 (実パターンの verify/change 成功経路は未検証: 実パターンを推測で送るとロックアウトに数えるため)。
 - 残り: (1) Pattern の成功経路はオーナーの実機タップ確認待ち、(2) コミットはオーナー承認後。
+
+## 設定画面 polish (Kit Form/List/Dropdown 化) (2026-12-13 JST)
+
+- レールタブの高さを ×1.6 (48→76.8px) にして押しやすくした。コンテンツ側ボタン文字はタイトルサイズ (`font_px×1.15`、上限36) に統一し、レールは従来の80%サイズを維持。
+- Lock: gpui-kit Form + NumberInput (3数値項目) + Switch 化。`InputState` のデフォルト内部ステップ (`Fixed(1)`) が `Step` イベントを抑制するため `set_step(None)` でイベント駆動に変更 (レビューで特定)。
+- Power: ボタン幅をコンテンツ幅の60%、高さ64px。
+- Shortcuts: gpui-kit List + delegate 化。ピン見た目は QML 時代のデザインを復元 (ピンON=アクセント塗り+白ピン、OFF=濃色+枠+減光ピン)。List は選択無効 (`set_selectable(false)`)。
+- Buttons: 行ごとに Form + DropdownButton 化。適用中のプリセット名がボタンラベルに表示され、メニューから選択即適用。上書き時のみ「Reset to default」をメニュー末尾に表示。スクロールはクリップビューポート固定+内側オフセット方式。
+- Factory Reset: 警告文を Alert (error) 化し、押せなかったボタン (テキストに隠れて不可視だった) を表示位置とサイズを直して実装。
+- 検証 (2026-12-13, 実機): core 190 tests pass、app テストは `cargo check --tests` (aarch64) で型検証のみ (ホストnativeリンクは cross 環境変数の影響で不可)。release build sha256 `318e70a9…` をデプロイし、uinput 注入で操作検証: NumberInput ステッパー (300→360→300 で復元)、Switch (On/Off 復元)、Power 60%幅の内外タップ判定、ピン切替 (追加→解除で復元)、ドロップダウン選択 (A: Enter→Next wallpaper) と Reset to default (Enter に復元)、Buttons スクロール (クリップ固定)、リセット確認パネル表示 (実行せず再起動で閉じた)。レビュー指摘のスクロールクリップ移動と List 選択ハイライトも修正済み。

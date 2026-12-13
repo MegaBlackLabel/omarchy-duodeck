@@ -15,9 +15,19 @@ use gpui::{div, px, rgba, Context, Div, FontWeight, SharedString};
 use gpui_kit::component::Sizable as _;
 use gpui_kit::component::button::ButtonVariants as _;
 
-/// Previous QML button-label size (`Style.font.heading` at the default
-/// font base size): button labels keep this size via child divs.
-const HEADING_PX: f32 = 16.0;
+/// Button-label size for settings controls: 80% of the deck font,
+/// clamped so labels stay readable but never overflow the fixed
+/// 48px-high buttons (default deck font 28px -> 22.4px labels).
+fn settings_btn_px(font_px: f32) -> f32 {
+    (font_px * 0.8).clamp(18.0, 24.0)
+}
+
+/// Content-button label size: matches the view titles
+/// (`font_px * 1.15`), capped so fixed-width buttons still fit.
+/// The rail keeps the smaller `settings_btn_px`.
+fn content_btn_px(font_px: f32) -> f32 {
+    (font_px * 1.15).clamp(18.0, 36.0)
+}
 
 use duodeck_core::deck::DeckLayout;
 use duodeck_core::layout::Rect;
@@ -110,7 +120,7 @@ pub struct SettingsLayout {
 }
 
 pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
-    let rail_w = 208.0;
+    let rail_w = 256.0;
     let mut rail_tabs = [Rect {
         x: 0.0,
         y: 0.0,
@@ -120,18 +130,18 @@ pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
     for (i, t) in rail_tabs.iter_mut().enumerate() {
         *t = Rect {
             x: 12.0,
-            y: 16.0 + i as f32 * 56.0,
+            y: 16.0 + i as f32 * 89.6,
             w: rail_w - 24.0,
-            h: 48.0,
+            h: 76.8,
         };
     }
     SettingsLayout {
         rail_tabs,
         close: Rect {
-            x: w - 132.0,
+            x: w - 198.0,
             y: 16.0,
-            w: 116.0,
-            h: 40.0,
+            w: 182.0,
+            h: 56.0,
         },
         content: Rect {
             x: rail_w,
@@ -282,17 +292,10 @@ impl Keyboard {
                 return;
             }
         }
-        if matches!(
-            self.settings.tab,
-            SettingsTab::Shortcuts | SettingsTab::Buttons
-        ) {
+        if self.settings.tab == SettingsTab::Buttons {
             let area = settings_list_rect(lay.content, self.settings.tab);
             if area.contains(x, y) {
-                let scroll = match self.settings.tab {
-                    SettingsTab::Shortcuts => self.settings.scroll_shortcuts,
-                    _ => self.settings.scroll_buttons,
-                };
-                self.settings.drag = Some((id, y, scroll));
+                self.settings.drag = Some((id, y, self.settings.scroll_buttons));
                 return;
             }
         }
@@ -319,10 +322,7 @@ impl Keyboard {
         let lay = settings_layout(self.width, self.height);
         let max = settings_max_scroll(self, &lay);
         let v = (start_scroll + (start_y - y)).clamp(0.0, max);
-        match self.settings.tab {
-            SettingsTab::Shortcuts => self.settings.scroll_shortcuts = v,
-            _ => self.settings.scroll_buttons = v,
-        }
+        self.settings.scroll_buttons = v;
         cx.notify();
         true
     }
@@ -349,10 +349,9 @@ impl Keyboard {
     fn settings_tap(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
         let lay = settings_layout(self.width, self.height);
         match self.settings.tab {
-            SettingsTab::Lock => self.settings_lock_down(x, y, cx),
+            SettingsTab::Lock => {}
             SettingsTab::Power => {
                 let c = lay.content;
-                let top = c.y + 118.0;
                 for (i, mode) in [
                     GovernorMode::Performance,
                     GovernorMode::Balanced,
@@ -361,12 +360,7 @@ impl Keyboard {
                 .iter()
                 .enumerate()
                 {
-                    let r = Rect {
-                        x: c.x + 32.0,
-                        y: top + i as f32 * 64.0,
-                        w: c.w - 64.0,
-                        h: 52.0,
-                    };
+                    let r = power_button_rect(c, i);
                     if r.contains(x, y) {
                         self.settings.governor = *mode;
                         let path = home_bin("duo-governor-config");
@@ -385,185 +379,21 @@ impl Keyboard {
                     self.raise_reset_alert(cx);
                 }
             }
-            SettingsTab::Shortcuts => self.settings_tap_shortcuts(x, y, cx),
+            SettingsTab::Shortcuts => {}
             SettingsTab::Buttons => self.settings_tap_buttons(x, y, cx),
             SettingsTab::Pattern => self.settings_tap_pattern(x, y, cx),
         }
     }
 
-    fn settings_lock_down(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
-        let lay = settings_layout(self.width, self.height);
-        let r = lock_rects(lay.content);
-        if r.toggle.contains(x, y) {
-            let now = !self.settings.lock_cfg.pattern_invisible;
-            self.settings.lock_cfg.pattern_invisible = now;
-            self.settings_exec(
-                cx,
-                vec![
-                    "/usr/local/bin/duo-lock-config".to_string(),
-                    "set".to_string(),
-                    "pattern_invisible".to_string(),
-                    if now { "1".to_string() } else { "0".to_string() },
-                ],
-            );
-            cx.notify();
-            return;
-        }
-        // (rect, is_plus, key, current, step)
-        let steppers: [(Rect, Rect, &str, u32, u32); 3] = [
-            (
-                r.minus[0],
-                r.plus[0],
-                "suspend_after",
-                self.settings.lock_cfg.suspend_after,
-                60,
-            ),
-            (
-                r.minus[1],
-                r.plus[1],
-                "idle_lock",
-                self.settings.lock_cfg.idle_lock,
-                60,
-            ),
-            (
-                r.minus[2],
-                r.plus[2],
-                "idle_screensaver",
-                self.settings.lock_cfg.idle_screensaver,
-                30,
-            ),
-        ];
-        for (minus, plus, key, cur, step) in steppers {
-            let delta: Option<i64> = if minus.contains(x, y) {
-                Some(-(step as i64))
-            } else if plus.contains(x, y) {
-                Some(step as i64)
-            } else {
-                None
-            };
-            if let Some(d) = delta {
-                let v = (cur as i64 + d).clamp(0, 86400) as u32;
-                if v != cur {
-                    match key {
-                        "suspend_after" => self.settings.lock_cfg.suspend_after = v,
-                        "idle_lock" => self.settings.lock_cfg.idle_lock = v,
-                        _ => self.settings.lock_cfg.idle_screensaver = v,
-                    }
-                    self.settings_exec(
-                        cx,
-                        vec![
-                            "/usr/local/bin/duo-lock-config".to_string(),
-                            "set".to_string(),
-                            key.to_string(),
-                            v.to_string(),
-                        ],
-                    );
-                    cx.notify();
-                }
-                return;
-            }
-        }
-    }
 }
 
-struct LockRects {
-    title: Rect,
-    summaries: [Rect; 4],
-    toggle: Rect,
-    labels: [Rect; 3],
-    minus: [Rect; 3],
-    value: [Rect; 3],
-    plus: [Rect; 3],
-    note: Rect,
-}
-
-fn lock_rects(c: Rect) -> LockRects {
-    let x0 = c.x + 32.0;
-    let cw = c.w - 64.0;
-    let title = Rect {
-        x: x0,
-        y: c.y + 24.0,
-        w: cw,
-        h: 36.0,
-    };
-    let zero = Rect {
-        x: 0.0,
-        y: 0.0,
-        w: 0.0,
-        h: 0.0,
-    };
-    let mut summaries = [zero; 4];
-    for (i, s) in summaries.iter_mut().enumerate() {
-        *s = Rect {
-            x: x0,
-            y: c.y + 68.0 + i as f32 * 34.0,
-            w: cw,
-            h: 30.0,
-        };
-    }
-    let toggle_y = c.y + 212.0;
-    let toggle = Rect {
-        x: x0 + cw - 60.0,
-        y: toggle_y,
-        w: 60.0,
-        h: 34.0,
-    };
-    let mut labels = [zero; 3];
-    let mut minus = [zero; 3];
-    let mut value = [zero; 3];
-    let mut plus = [zero; 3];
-    for i in 0..3 {
-        let top = toggle_y + 34.0 + 16.0 + i as f32 * 88.0;
-        labels[i] = Rect {
-            x: x0,
-            y: top,
-            w: cw,
-            h: 30.0,
-        };
-        let cy = top + 36.0;
-        minus[i] = Rect {
-            x: x0,
-            y: cy,
-            w: 48.0,
-            h: 48.0,
-        };
-        value[i] = Rect {
-            x: x0 + 58.0,
-            y: cy,
-            w: 48.0,
-            h: 48.0,
-        };
-        plus[i] = Rect {
-            x: x0 + 178.0,
-            y: cy,
-            w: 48.0,
-            h: 48.0,
-        };
-    }
-    let note = Rect {
-        x: x0,
-        y: toggle_y + 34.0 + 16.0 + 2.0 * 88.0 + 36.0 + 48.0 + 12.0,
-        w: cw,
-        h: 30.0,
-    };
-    LockRects {
-        title,
-        summaries,
-        toggle,
-        labels,
-        minus,
-        value,
-        plus,
-        note,
-    }
-}
 
 fn reset_button_rect(c: Rect) -> Rect {
     Rect {
         x: c.x + 32.0,
-        y: c.y + 150.0,
-        w: c.w - 64.0,
-        h: 52.0,
+        y: c.y + 252.0,
+        w: 560.0,
+        h: 64.0,
     }
 }
 
@@ -593,7 +423,7 @@ fn text(
         .child(SharedString::from(s.to_string()))
 }
 
-pub fn render_settings(k: &Keyboard, deck: &DeckLayout) -> Div {
+pub fn render_settings(k: &Keyboard, deck: &DeckLayout, kb: gpui::WeakEntity<Keyboard>) -> Div {
     let lay = settings_layout(deck.width, deck.height);
     let family = SharedString::from(k.config.font_family.clone());
     let mut root = div()
@@ -611,7 +441,7 @@ pub fn render_settings(k: &Keyboard, deck: &DeckLayout) -> Div {
             .icon(gpui_kit::component::Icon::new(tab.icon()))
             .child(
                 div()
-                    .text_size(px(HEADING_PX))
+                    .text_size(px(settings_btn_px(k.font_px())))
                     .font_family(family.clone())
                     .child(tab.label()),
             )
@@ -649,7 +479,7 @@ pub fn render_settings(k: &Keyboard, deck: &DeckLayout) -> Div {
                     .secondary()
                     .child(
                         div()
-                            .text_size(px(HEADING_PX))
+                            .text_size(px(content_btn_px(k.font_px())))
                             .font_family(family.clone())
                             .child("Close"),
                     )
@@ -660,17 +490,22 @@ pub fn render_settings(k: &Keyboard, deck: &DeckLayout) -> Div {
     );
 
     match k.settings.tab {
-        SettingsTab::Lock => root = render_lock_view(k, &lay, root),
+        SettingsTab::Lock => root = render_lock_view(k, &lay, root, kb.clone()),
         SettingsTab::Power => root = render_power_view(k, &lay, root),
         SettingsTab::Reset => root = render_reset_view(k, &lay, root),
         SettingsTab::Pattern => root = render_pattern_view(k, &lay, root),
         SettingsTab::Shortcuts => root = render_shortcuts_view(k, &lay, root),
-        SettingsTab::Buttons => root = render_buttons_view(k, &lay, root),
+        SettingsTab::Buttons => root = render_buttons_view(k, &lay, root, kb.clone()),
     }
     root
 }
 
-fn render_lock_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
+fn render_lock_view(
+    k: &Keyboard,
+    lay: &SettingsLayout,
+    mut root: Div,
+    kb: gpui::WeakEntity<Keyboard>,
+) -> Div {
     let c = lay.content;
     let x0 = c.x + 32.0;
     let cw = c.w - 64.0;
@@ -678,121 +513,72 @@ fn render_lock_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
     let dim = k.theme.text_dim.to_u32_rgba();
     let fg = k.theme.text.to_u32_rgba();
     let heading = k.font_px() * 1.15;
-
-    let r = lock_rects(c);
-    root = root.child(text(k, "Lock", heading, dim, true, r.title.x, r.title.y, r.title.w));
-    let summaries: [(&str, String); 4] = [
-        (
-            "Hide lines",
-            if cfg.pattern_invisible { "On" } else { "Off" }.to_string(),
-        ),
-        ("Suspend after", format!("{}s", cfg.suspend_after)),
-        ("Idle lock", format!("{}s", cfg.idle_lock)),
-        ("Screensaver", format!("{}s", cfg.idle_screensaver)),
-    ];
-    for (i, (label, value)) in summaries.iter().enumerate() {
-        let y = r.summaries[i].y;
-        root = root.child(
+    let label_size = k.font_px();
+    let family = SharedString::from(k.config.font_family.clone());
+    let make_label = |text: &'static str| {
+        let family = family.clone();
+        move |_window: &mut gpui::Window, _cx: &mut gpui::App| {
             div()
-                .absolute()
-                .left(px(x0))
-                .top(px(y))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .child(
-                    div()
-                        .text_size(px(k.font_px()))
-                        .text_color(rgba(dim))
-                        .font_family(SharedString::from(k.config.font_family.clone()))
-                        .child(*label),
-                )
-                .child(
-                    div()
-                        .text_size(px(k.font_px()))
-                        .text_color(rgba(fg))
-                        .font_family(SharedString::from(k.config.font_family.clone()))
-                        .child(value.clone()),
-                ),
-        );
-    }
+                .text_size(px(label_size))
+                .text_color(rgba(fg))
+                .font_family(family.clone())
+                .child(text)
+        }
+    };
 
     root = root.child(text(
         k,
-        "Hide pattern lines",
-        k.font_px(),
-        fg,
-        false,
+        "Lock",
+        heading,
+        dim,
+        true,
         x0,
-        r.toggle.y + 2.0,
-        cw - 72.0,
+        c.y + 24.0,
+        cw,
     ));
+
+    let mut form = gpui_kit::component::form::Form::horizontal()
+        .label_width(px(400.))
+        .label_text_size(gpui::rems(k.font_px() / 16.0));
+    if let Some(inputs) = &k.lock_inputs {
+        for (i, label) in ["Suspend after (s)", "Idle lock (s)", "Screensaver (s)"]
+            .iter()
+            .enumerate()
+        {
+            form = form.child(
+                gpui_kit::component::form::field().label_fn(make_label(*label)).child(
+                    gpui_kit::component::input::NumberInput::new(&inputs[i])
+                        .with_size(gpui_kit::component::Size::Large)
+                        .w(px(260.)),
+                ),
+            );
+        }
+    }
+    let switch_kb = kb.clone();
+    form = form.child(
+        gpui_kit::component::form::field()
+            .label_fn(make_label("Hide pattern lines"))
+            .child(
+                gpui_kit::component::switch::Switch::new("settings-hide-lines")
+                    .with_size(gpui_kit::component::Size::Large)
+                    .checked(cfg.pattern_invisible)
+                    .on_click(move |checked, _window, cx| {
+                        if let Some(this) = switch_kb.upgrade() {
+                            let _ = this.update(cx, |this, cx| {
+                                this.set_pattern_invisible(*checked, cx);
+                            });
+                        }
+                    }),
+            ),
+    );
     root = root.child(
         div()
             .absolute()
-            .left(px(r.toggle.x))
-            .top(px(r.toggle.y))
-            .w(px(r.toggle.w))
-            .h(px(r.toggle.h))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                gpui_kit::component::switch::Switch::new("settings-hide-lines")
-                    .checked(cfg.pattern_invisible),
-            ),
+            .left(px(x0))
+            .top(px(c.y + 84.0))
+            .w(px(cw))
+            .child(form),
     );
-
-    let steppers: [(&str, u32); 3] = [
-        ("Suspend after blank", cfg.suspend_after),
-        ("Idle lock delay", cfg.idle_lock),
-        ("Idle screensaver delay", cfg.idle_screensaver),
-    ];
-    for (i, (label, value)) in steppers.iter().enumerate() {
-        let top = r.labels[i].y;
-        root = root.child(text(k, label, k.font_px(), fg, false, x0, top, cw));
-        for (rect, glyph) in [(r.minus[i], "−"), (r.plus[i], "+")] {
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(rect.x))
-                    .top(px(rect.y))
-                    .w(px(rect.w))
-                    .h(px(rect.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .rounded(px(6.))
-                    .bg(rgba(k.theme.key_fill.to_u32_rgba()))
-                    .border_1()
-                    .border_color(rgba(k.theme.key_border.to_u32_rgba()))
-                    .text_size(px(HEADING_PX))
-                    .font_family(SharedString::from(k.config.font_family.clone()))
-                    .text_color(rgba(k.theme.text.to_u32_rgba()))
-                    .child(glyph),
-            );
-        }
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(r.value[i].x))
-                .top(px(r.value[i].y))
-                .w(px(110.0))
-                .h(px(48.0))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    div()
-                        .text_size(px(k.font_px()))
-                        .text_color(rgba(fg))
-                        .font_family(SharedString::from(k.config.font_family.clone()))
-                        .child(format!("{value}s")),
-                ),
-        );
-    }
-
-    let note_y = r.note.y;
     root = root.child(text(
         k,
         "Changes save immediately.",
@@ -800,7 +586,7 @@ fn render_lock_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         dim,
         false,
         x0,
-        note_y,
+        c.y + 520.0,
         cw,
     ));
     root
@@ -839,12 +625,12 @@ fn render_power_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
     .iter()
     .enumerate()
     {
-        let y = c.y + 118.0 + i as f32 * 64.0;
+        let r = power_button_rect(c, i);
         let btn = gpui_kit::component::button::Button::new(format!("settings-gov-{i}"))
             .large()
             .child(
                 div()
-                    .text_size(px(HEADING_PX))
+                    .text_size(px(content_btn_px(k.font_px())))
                     .font_family(SharedString::from(k.config.font_family.clone()))
                     .child(mode.as_str()),
             );
@@ -856,13 +642,13 @@ fn render_power_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         root = root.child(
             div()
                 .absolute()
-                .left(px(x0))
-                .top(px(y))
-                .w(px(cw))
-                .h(px(52.0))
+                .left(px(r.x))
+                .top(px(r.y))
+                .w(px(r.w))
+                .h(px(r.h))
                 .flex()
                 .items_center()
-                .child(btn.w(px(cw))),
+                .child(btn.w(px(r.w)).h(px(r.h))),
         );
     }
     root = root.child(text(
@@ -872,7 +658,7 @@ fn render_power_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         k.theme.text_dim.to_u32_rgba(),
         false,
         x0,
-        c.y + 118.0 + 3.0 * 64.0 + 8.0,
+        c.y + 132.0 + 2.0 * 76.0 + 64.0 + 16.0,
         cw,
     ));
     root
@@ -893,27 +679,21 @@ fn render_reset_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         c.y + 24.0,
         cw,
     ));
-    let size = k.font_px() * 0.95;
-    let dy = size * 1.35;
-    for (i, line) in [
-        "This deletes the unlock pattern and restores",
-        "lock settings to defaults. Your files and",
-        "apps are kept.",
-    ]
-    .iter()
-    .enumerate()
-    {
-        root = root.child(text(
-            k,
-            line,
-            size,
-            fg,
-            false,
-            x0,
-            c.y + 72.0 + dy * i as f32,
-            cw,
-        ));
-    }
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(x0))
+            .top(px(c.y + 84.0))
+            .w(px(cw))
+            .child(
+                gpui_kit::component::alert::Alert::error(
+                    "settings-reset-alert",
+                    "This deletes the unlock pattern and restores lock settings to defaults. Your files and apps are kept.",
+                )
+                .with_size(gpui_kit::component::Size::Large)
+                .w(px(cw)),
+            ),
+    );
     let r = reset_button_rect(c);
     root = root.child(
         div()
@@ -930,10 +710,13 @@ fn render_reset_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
                     .danger()
                     .child(
                         div()
-                            .text_size(px(HEADING_PX))
+                            .text_size(px(content_btn_px(k.font_px())))
+                            .text_color(rgba(0xffffffff))
                             .font_family(SharedString::from(k.config.font_family.clone()))
-                            .child("Reset lock settings & pattern"),
-                    ),
+                            .child("Factory Reset"),
+                    )
+                    .w(px(r.w))
+                    .h(px(r.h)),
             ),
     );
     if !k.settings.action_text.is_empty() {
@@ -961,9 +744,9 @@ fn settings_list_rect(c: Rect, tab: SettingsTab) -> Rect {
         },
         SettingsTab::Buttons => Rect {
             x: c.x + 32.0,
-            y: c.y + 156.0,
+            y: c.y + 172.0,
             w: c.w - 64.0,
-            h: 340.0,
+            h: 324.0,
         },
         _ => Rect {
             x: 0.0,
@@ -986,66 +769,38 @@ fn settings_max_scroll(k: &Keyboard, lay: &SettingsLayout) -> f32 {
             .unwrap_or(0),
         _ => return 0.0,
     };
-    ((rows as f32 * 64.0) - area.h).max(0.0)
+    let row_h = match k.settings.tab {
+        SettingsTab::Buttons => 72.0,
+        _ => 64.0,
+    };
+    ((rows as f32 * row_h) - area.h).max(0.0)
 }
 
-fn shortcuts_pin_rect(area: Rect, i: usize, scroll: f32) -> Rect {
-    Rect {
-        x: area.x,
-        y: area.y + i as f32 * 64.0 - scroll + 4.0,
-        w: 48.0,
-        h: 48.0,
-    }
-}
 
 fn buttons_layer_rect(c: Rect, i: usize) -> Rect {
     Rect {
-        x: c.x + 32.0 + i as f32 * 132.0,
-        y: c.y + 76.0,
-        w: 124.0,
-        h: 48.0,
+        x: c.x + 32.0 + i as f32 * 228.0,
+        y: c.y + 92.0,
+        w: 220.0,
+        h: 64.0,
     }
 }
 
-fn buttons_edit_rect(area: Rect, i: usize, scroll: f32) -> Rect {
+fn power_button_rect(c: Rect, i: usize) -> Rect {
     Rect {
-        x: area.x + area.w - 140.0,
-        y: area.y + i as f32 * 64.0 - scroll + 4.0,
-        w: 140.0,
-        h: 48.0,
+        x: c.x + 32.0,
+        y: c.y + 132.0 + i as f32 * 76.0,
+        w: (c.w - 64.0) * 0.6,
+        h: 64.0,
     }
 }
 
-fn buttons_editor_rects(c: Rect) -> (Rect, Rect, Rect) {
-    let y = c.y + 600.0;
-    let x0 = c.x + 32.0;
-    (
-        Rect {
-            x: x0 + 300.0,
-            y,
-            w: 260.0,
-            h: 48.0,
-        },
-        Rect {
-            x: x0 + 570.0,
-            y,
-            w: 90.0,
-            h: 48.0,
-        },
-        Rect {
-            x: x0 + 670.0,
-            y,
-            w: 90.0,
-            h: 48.0,
-        },
-    )
-}
+
 
 fn render_shortcuts_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
     let c = lay.content;
     let x0 = c.x + 32.0;
     let cw = c.w - 64.0;
-    let fg = k.theme.text.to_u32_rgba();
     root = root.child(text(
         k,
         "Shortcuts",
@@ -1058,7 +813,7 @@ fn render_shortcuts_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> D
     ));
     root = root.child(text(
         k,
-        "Pinned apps appear as tiles on the deck (max 6).",
+        "Pinned apps show as deck tiles (max 6).",
         k.font_px(),
         k.theme.text_dim.to_u32_rgba(),
         false,
@@ -1067,68 +822,26 @@ fn render_shortcuts_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> D
         cw,
     ));
     let area = settings_list_rect(c, SettingsTab::Shortcuts);
-    for (i, app) in k.settings.apps.iter().enumerate() {
-        let y = area.y + i as f32 * 64.0 - k.settings.scroll_shortcuts;
-        if y + 56.0 < area.y || y > area.y + area.h {
-            continue;
-        }
-        let pinned = k.settings.pins.iter().any(|p| p == &app.id);
-        let pin_rect = shortcuts_pin_rect(area, i, k.settings.scroll_shortcuts);
+    if let Some(list) = &k.shortcuts_list {
         root = root.child(
             div()
                 .absolute()
-                .left(px(pin_rect.x))
-                .top(px(pin_rect.y))
-                .w(px(48.))
-                .h(px(48.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    gpui_kit::component::button::Button::new(format!("pin-{i}"))
-                        .ghost()
-                        .icon(
-                            gpui_kit::component::Icon::new(if pinned {
-                                gpui_kit::assets::IconName::Pin
-                            } else {
-                                gpui_kit::assets::IconName::PinOff
-                            })
-                            .text_color(rgba(if pinned { 0xffffffff } else { fg })),
-                        )
-                        .with_size(gpui_kit::component::Size::Size(px(40.)))
-                        .rounded(gpui_kit::component::button::ButtonRounded::Size(px(12.))),
-                ),
+                .left(px(area.x))
+                .top(px(area.y))
+                .w(px(area.w))
+                .h(px(area.h))
+                .child(gpui_kit::component::list::List::new(list).size_full()),
         );
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(area.x + 56.0))
-                .top(px(y + 8.))
-                .w(px(40.))
-                .h(px(40.))
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(k.font_px()))
-                .text_color(rgba(fg))
-                .font_family(SharedString::from(k.config.font_family.clone()))
-                .child(duodeck_core::apps::glyph(app)),
-        );
-        root = root.child(text(
-            k,
-            &app.name,
-            k.font_px(),
-            fg,
-            false,
-            area.x + 104.0,
-            y + 14.0,
-            area.w - 104.0,
-        ));
     }
     root
 }
 
-fn render_buttons_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
+fn render_buttons_view(
+    k: &Keyboard,
+    lay: &SettingsLayout,
+    mut root: Div,
+    kb: gpui::WeakEntity<Keyboard>,
+) -> Div {
     let c = lay.content;
     let x0 = c.x + 32.0;
     let cw = c.w - 64.0;
@@ -1155,7 +868,7 @@ fn render_buttons_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div
         let btn = gpui_kit::component::button::Button::new(format!("btn-layer-{layer}"))
             .child(
                 div()
-                    .text_size(px(HEADING_PX))
+                    .text_size(px(content_btn_px(k.font_px())))
                     .font_family(family.clone())
                     .text_color(rgba(btn_fg))
                     .child(*layer),
@@ -1183,154 +896,139 @@ fn render_buttons_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div
 
     let area = settings_list_rect(c, SettingsTab::Buttons);
     if let Some(rows) = k.settings.buttons.get(&k.settings.btn_layer) {
-        for (i, (name, binding)) in rows.iter().enumerate() {
-            let y = area.y + i as f32 * 64.0 - k.settings.scroll_buttons;
-            if y + 56.0 < area.y || y > area.y + area.h {
-                continue;
-            }
-            let act = duodeck_core::settings::fmt_action(binding.action.as_ref());
-            let act_color = if binding.overridden {
+        let catalog = k.settings.catalog.clone();
+        let layer_name = k.settings.btn_layer.clone();
+        let mut form = gpui_kit::component::form::Form::horizontal()
+            .label_width(px(200.))
+            .label_text_size(gpui::rems(k.font_px() / 16.0));
+        for (name, binding) in rows.iter() {
+            let current_label = binding
+                .action
+                .as_ref()
+                .and_then(|(kind, payload)| {
+                    catalog
+                        .iter()
+                        .find(|p| &p.kind == kind && &p.payload == payload)
+                        .map(|p| p.name.clone())
+                })
+                .unwrap_or_else(|| {
+                    duodeck_core::settings::fmt_action(binding.action.as_ref())
+                });
+            let label_color = if binding.overridden {
                 k.theme.accent.to_u32_rgba()
             } else {
-                dim
+                fg
             };
-            root = root.child(text(k, name, k.font_px(), fg, true, area.x, y + 14.0, 110.0));
-            root = root.child(text(
-                k,
-                &act,
-                k.font_px(),
-                act_color,
-                false,
-                area.x + 120.0,
-                y + 14.0,
-                area.w - 120.0 - 150.0,
-            ));
-            let er = buttons_edit_rect(area, i, k.settings.scroll_buttons);
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(er.x))
-                    .top(px(er.y))
-                    .w(px(er.w))
-                    .h(px(er.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
+            let kb_dd = kb.clone();
+            let layer_dd = layer_name.clone();
+            let name_dd = name.clone();
+            let overridden = binding.overridden;
+            let catalog_dd = catalog.clone();
+            let dd = gpui_kit::component::button::DropdownButton::new(format!(
+                "btn-dd-{layer_name}-{name}"
+            ))
+            .button(
+                gpui_kit::component::button::Button::new(format!("btn-cur-{name}"))
+                    .secondary()
                     .child(
-                        gpui_kit::component::button::Button::new(format!("btn-edit-{name}"))
-                            .secondary()
-                            .child(
-                                div()
-                                    .text_size(px(HEADING_PX))
-                                    .font_family(family.clone())
-                                    .child("Edit"),
-                            )
-                            .w(px(er.w))
-                            .h(px(er.h)),
-                    ),
+                        div()
+                            .text_size(px(content_btn_px(k.font_px())))
+                            .font_family(family.clone())
+                            .text_color(rgba(label_color))
+                            .w(px(500.))
+                            .truncate()
+                            .child(current_label),
+                    )
+                    .w(px(520.))
+                    .h(px(56.)),
+            )
+            .dropdown_menu(move |menu, _window, _cx| {
+                let mut menu = menu;
+                for preset in &catalog_dd {
+                    let kb_i = kb_dd.clone();
+                    let layer_i = layer_dd.clone();
+                    let name_i = name_dd.clone();
+                    let pname = preset.name.clone();
+                    menu = menu.item(
+                        gpui_kit::component::menu::PopupMenuItem::new(preset.name.clone())
+                            .on_click(move |_ev, _window, cx| {
+                                if let Some(this) = kb_i.upgrade() {
+                                    let _ = this.update(cx, |this, cx| {
+                                        let path = home_bin("duo-buttons-config");
+                                        this.settings_exec(
+                                            cx,
+                                            vec![
+                                                path,
+                                                "set".to_string(),
+                                                layer_i.clone(),
+                                                name_i.clone(),
+                                                pname.clone(),
+                                            ],
+                                        );
+                                    });
+                                }
+                            }),
+                    );
+                }
+                if overridden {
+                    let kb_r = kb_dd.clone();
+                    let layer_r = layer_dd.clone();
+                    let name_r = name_dd.clone();
+                    menu = menu.separator().item(
+                        gpui_kit::component::menu::PopupMenuItem::new("Reset to default")
+                            .on_click(move |_ev, _window, cx| {
+                                if let Some(this) = kb_r.upgrade() {
+                                    let _ = this.update(cx, |this, cx| {
+                                        let path = home_bin("duo-buttons-config");
+                                        this.settings_exec(
+                                            cx,
+                                            vec![
+                                                path,
+                                                "reset".to_string(),
+                                                layer_r.clone(),
+                                                name_r.clone(),
+                                            ],
+                                        );
+                                    });
+                                }
+                            }),
+                    );
+                }
+                menu
+            });
+            form = form.child(
+                gpui_kit::component::form::field()
+                    .label_fn({
+                        let family = family.clone();
+                        let label_text = name.clone();
+                        let label_size = k.font_px();
+                        move |_w: &mut gpui::Window, _cx: &mut gpui::App| {
+                            div()
+                                .text_size(px(label_size))
+                                .text_color(rgba(fg))
+                                .font_family(family.clone())
+                                .child(label_text.clone())
+                        }
+                    })
+                    .child(dd),
             );
         }
-    }
-
-    if !k.settings.btn_selected.is_empty() {
-        let (preset_rect, apply_rect, reset_rect) = buttons_editor_rects(c);
-        root = root.child(text(
-            k,
-            &format!("{}.{}:", k.settings.btn_layer, k.settings.btn_selected),
-            k.font_px(),
-            fg,
-            true,
-            x0,
-            preset_rect.y + 10.0,
-            280.0,
-        ));
-        let preset_name = k
-            .settings
-            .catalog
-            .get(k.settings.preset_idx)
-            .map(|p| p.name.clone())
-            .unwrap_or_else(|| "…".to_string());
         root = root.child(
             div()
                 .absolute()
-                .left(px(preset_rect.x))
-                .top(px(preset_rect.y))
-                .w(px(preset_rect.w))
-                .h(px(preset_rect.h))
-                .flex()
-                .items_center()
-                .justify_center()
+                .left(px(area.x))
+                .top(px(area.y))
+                .w(px(area.w))
+                .h(px(area.h))
+                .overflow_hidden()
                 .child(
-                    gpui_kit::component::button::Button::new("preset-cycle")
-                        .secondary()
-                        .child(
-                            div()
-                                .text_size(px(HEADING_PX))
-                                .font_family(family.clone())
-                                .text_color(rgba(fg))
-                                .child(preset_name),
-                        )
-                        .w(px(preset_rect.w))
-                        .h(px(preset_rect.h)),
+                    div()
+                        .relative()
+                        .top(px(-k.settings.scroll_buttons))
+                        .w_full()
+                        .child(form),
                 ),
         );
-        root = root.child(
-            div()
-                .absolute()
-                .left(px(apply_rect.x))
-                .top(px(apply_rect.y))
-                .w(px(apply_rect.w))
-                .h(px(apply_rect.h))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(
-                    gpui_kit::component::button::Button::new("preset-apply")
-                        .primary()
-                        .child(
-                            div()
-                                .text_size(px(HEADING_PX))
-                                .font_family(family.clone())
-                                .text_color(rgba(0x14181dff))
-                                .child("Apply"),
-                        )
-                        .w(px(apply_rect.w))
-                        .h(px(apply_rect.h)),
-                ),
-        );
-        let overridden = k
-            .settings
-            .buttons
-            .get(&k.settings.btn_layer)
-            .and_then(|m| m.get(&k.settings.btn_selected))
-            .map(|b| b.overridden)
-            .unwrap_or(false);
-        if overridden {
-            root = root.child(
-                div()
-                    .absolute()
-                    .left(px(reset_rect.x))
-                    .top(px(reset_rect.y))
-                    .w(px(reset_rect.w))
-                    .h(px(reset_rect.h))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(
-                        gpui_kit::component::button::Button::new("preset-reset")
-                            .danger()
-                            .child(
-                                div()
-                                    .text_size(px(HEADING_PX))
-                                    .font_family(family.clone())
-                                .text_color(rgba(fg))
-                                    .child("Reset"),
-                            )
-                            .w(px(reset_rect.w))
-                            .h(px(reset_rect.h)),
-                    ),
-            );
-        }
     }
     if !k.settings.action_text.is_empty() {
         root = root.child(text(
@@ -1348,25 +1046,6 @@ fn render_buttons_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div
 }
 
 impl Keyboard {
-    fn settings_tap_shortcuts(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
-        let lay = settings_layout(self.width, self.height);
-        let area = settings_list_rect(lay.content, SettingsTab::Shortcuts);
-        for (i, app) in self.settings.apps.iter().enumerate() {
-            let r = shortcuts_pin_rect(area, i, self.settings.scroll_shortcuts);
-            if r.contains(x, y) {
-                let id = app.id.clone();
-                if let Some(pos) = self.settings.pins.iter().position(|p| p == &id) {
-                    self.settings.pins.remove(pos);
-                } else if self.settings.pins.len() < 6 {
-                    self.settings.pins.push(id.clone());
-                }
-                let path = home_bin("duo-pins-config");
-                self.settings_exec(cx, vec![path, "toggle".to_string(), id]);
-                cx.notify();
-                return;
-            }
-        }
-    }
 
     fn settings_tap_buttons(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
         let lay = settings_layout(self.width, self.height);
@@ -1375,69 +1054,6 @@ impl Keyboard {
             if buttons_layer_rect(c, i).contains(x, y) {
                 self.settings.btn_layer = layer.to_string();
                 self.settings.btn_selected.clear();
-                cx.notify();
-                return;
-            }
-        }
-        let (preset_rect, apply_rect, reset_rect) = buttons_editor_rects(c);
-        if !self.settings.btn_selected.is_empty() {
-            if preset_rect.contains(x, y) {
-                if !self.settings.catalog.is_empty() {
-                    self.settings.preset_idx =
-                        (self.settings.preset_idx + 1) % self.settings.catalog.len();
-                    cx.notify();
-                }
-                return;
-            }
-            if apply_rect.contains(x, y) {
-                if let Some(p) = self.settings.catalog.get(self.settings.preset_idx) {
-                    let name = p.name.clone();
-                    let path = home_bin("duo-buttons-config");
-                    self.settings_exec(
-                        cx,
-                        vec![
-                            path,
-                            "set".to_string(),
-                            self.settings.btn_layer.clone(),
-                            self.settings.btn_selected.clone(),
-                            name,
-                        ],
-                    );
-                }
-                return;
-            }
-            if reset_rect.contains(x, y) {
-                let path = home_bin("duo-buttons-config");
-                self.settings_exec(
-                    cx,
-                    vec![
-                        path,
-                        "reset".to_string(),
-                        self.settings.btn_layer.clone(),
-                        self.settings.btn_selected.clone(),
-                    ],
-                );
-                return;
-            }
-        }
-        let area = settings_list_rect(c, SettingsTab::Buttons);
-        let layer = self.settings.btn_layer.clone();
-        let Some(rows) = self.settings.buttons.get(&layer).cloned() else {
-            return;
-        };
-        for (i, name) in rows.keys().enumerate() {
-            if buttons_edit_rect(area, i, self.settings.scroll_buttons).contains(x, y) {
-                let action = rows.get(name).and_then(|b| b.action.clone());
-                self.settings.btn_selected = name.clone();
-                self.settings.preset_idx = match &action {
-                    Some((kind, payload)) => self
-                        .settings
-                        .catalog
-                        .iter()
-                        .position(|p| &p.kind == kind && &p.payload == payload)
-                        .unwrap_or(0),
-                    None => 0,
-                };
                 cx.notify();
                 return;
             }
@@ -1822,7 +1438,7 @@ fn render_pattern_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div
                         .secondary()
                         .child(
                             div()
-                                .text_size(px(HEADING_PX))
+                                .text_size(px(content_btn_px(k.font_px())))
                                 .font_family(family.clone())
                                 .text_color(rgba(fg))
                                 .child("Change again"),
@@ -1833,4 +1449,316 @@ fn render_pattern_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div
         );
     }
     root
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn btn_label_px_scales_with_font_and_clamps() {
+        // Default full-deck font is 28px (20 * 1.4): buttons get 80%.
+        assert!((settings_btn_px(28.0) - 22.4).abs() < 0.01);
+        // Clamped so fixed 48px-high buttons never overflow.
+        assert_eq!(settings_btn_px(40.0), 24.0);
+        assert_eq!(settings_btn_px(16.0), 18.0);
+    }
+
+    #[test]
+    fn rail_tabs_are_taller_for_easy_tapping() {
+        let lay = settings_layout(1280.0, 960.0);
+        // x1.6 height/step over the previous 48px/56px.
+        assert!((lay.rail_tabs[0].h - 76.8).abs() < 0.01);
+        assert!((lay.rail_tabs[1].y - lay.rail_tabs[0].y - 89.6).abs() < 0.01);
+        let last = lay.rail_tabs[5];
+        assert!(last.y + last.h <= 960.0);
+    }
+
+    #[test]
+    fn content_btn_px_matches_title_size() {
+        // Titles render at font_px * 1.15; content buttons match them.
+        assert!((content_btn_px(28.0) - 32.2).abs() < 0.01);
+    }
+
+    #[test]
+    fn power_button_rect_is_sixty_percent() {
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 960.0,
+        };
+        let r = power_button_rect(c, 0);
+        assert!((r.w - (1024.0 - 64.0) * 0.6).abs() < 0.01);
+        assert!(r.h >= 64.0);
+    }
+
+    #[test]
+    fn layer_buttons_fit_title_size_labels() {
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 960.0,
+        };
+        // "workspace" at the 32.2px title size needs ~174px + padding.
+        assert!(buttons_layer_rect(c, 3).w >= 200.0);
+    }
+}
+
+
+impl Keyboard {
+    fn lock_cfg_value(&self, idx: usize) -> u32 {
+        match idx {
+            0 => self.settings.lock_cfg.suspend_after,
+            1 => self.settings.lock_cfg.idle_lock,
+            _ => self.settings.lock_cfg.idle_screensaver,
+        }
+    }
+
+    fn set_pattern_invisible(&mut self, now: bool, cx: &mut Context<Self>) {
+        if self.settings.lock_cfg.pattern_invisible == now {
+            return;
+        }
+        self.settings.lock_cfg.pattern_invisible = now;
+        self.settings_exec(
+            cx,
+            vec![
+                "/usr/local/bin/duo-lock-config".to_string(),
+                "set".to_string(),
+                "pattern_invisible".to_string(),
+                if now { "1".to_string() } else { "0".to_string() },
+            ],
+        );
+        cx.notify();
+    }
+
+    fn on_lock_number_step(
+        &mut self,
+        idx: usize,
+        event: &gpui_kit::component::input::NumberInputEvent,
+        cx: &mut Context<Self>,
+    ) {
+        use gpui_kit::component::input::{NumberInputEvent, StepAction};
+        let (key, step): (&str, i64) = match idx {
+            0 => ("suspend_after", 60),
+            1 => ("idle_lock", 60),
+            _ => ("idle_screensaver", 30),
+        };
+        let d = match event {
+            NumberInputEvent::Step(StepAction::Increment) => step,
+            NumberInputEvent::Step(StepAction::Decrement) => -step,
+        };
+        let cur = self.lock_cfg_value(idx);
+        let v = (cur as i64 + d).clamp(0, 86400) as u32;
+        if v == cur {
+            return;
+        }
+        match idx {
+            0 => self.settings.lock_cfg.suspend_after = v,
+            1 => self.settings.lock_cfg.idle_lock = v,
+            _ => self.settings.lock_cfg.idle_screensaver = v,
+        }
+        self.settings_exec(
+            cx,
+            vec![
+                "/usr/local/bin/duo-lock-config".to_string(),
+                "set".to_string(),
+                key.to_string(),
+                v.to_string(),
+            ],
+        );
+        cx.notify();
+    }
+
+    fn toggle_pin(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(pos) = self.settings.pins.iter().position(|p| p == id) {
+            self.settings.pins.remove(pos);
+        } else if self.settings.pins.len() < 6 {
+            self.settings.pins.push(id.to_string());
+        }
+        let path = home_bin("duo-pins-config");
+        self.settings_exec(cx, vec![path, "toggle".to_string(), id.to_string()]);
+        self.refresh_shortcuts_delegate(cx);
+        cx.notify();
+    }
+
+    fn refresh_shortcuts_delegate(&mut self, cx: &mut Context<Self>) {
+        if let Some(list) = &self.shortcuts_list {
+            let apps = self.settings.apps.clone();
+            let pins = self.settings.pins.clone();
+            list.update(cx, |state, cx| {
+                let d = state.delegate_mut();
+                if d.apps.len() != apps.len()
+                    || d.pins != pins
+                    || d.apps
+                        .first()
+                        .map(|a| a.id.clone())
+                        != apps.first().map(|a| a.id.clone())
+                {
+                    d.apps = apps;
+                    d.pins = pins;
+                    cx.notify();
+                }
+            });
+        }
+    }
+
+    pub fn ensure_settings_entities(
+        &mut self,
+        window: &mut gpui::Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lock_inputs.is_none() {
+            let mut inputs = Vec::new();
+            for idx in 0..3 {
+                let input = cx.new(|cx| {
+                    let mut state = gpui_kit::component::input::InputState::new(window, cx)
+                        .default_value(self.lock_cfg_value(idx).to_string());
+                    // Default step applies internally and emits no Step
+                    // event; disable it so on_lock_number_step owns changes.
+                    state.set_step(None::<gpui_kit::component::input::NumberStep>, window, cx);
+                    state
+                });
+                let sub = cx.subscribe(&input, move |this, _e, event, cx| {
+                    this.on_lock_number_step(idx, event, cx);
+                });
+                self.settings_subs.push(sub);
+                inputs.push(input);
+            }
+            self.lock_inputs = Some([inputs[0].clone(), inputs[1].clone(), inputs[2].clone()]);
+        }
+        if let Some(inputs) = &self.lock_inputs {
+            for idx in 0..3 {
+                let want = self.lock_cfg_value(idx).to_string();
+                let have = inputs[idx].read(cx).value().to_string();
+                if have != want {
+                    inputs[idx].update(cx, |state, cx| {
+                        state.set_value(want.clone(), window, cx);
+                    });
+                }
+            }
+        }
+        if self.shortcuts_list.is_none() {
+            let delegate = ShortcutsDelegate {
+                apps: self.settings.apps.clone(),
+                pins: self.settings.pins.clone(),
+                kb: cx.weak_entity(),
+                font_family: SharedString::from(self.config.font_family.clone()),
+                accent: self.theme.accent.to_u32_rgba(),
+                dark_fill: self.theme.key_fill.to_u32_rgba(),
+                muted: self.theme.text_dim.to_u32_rgba(),
+                text: self.theme.text.to_u32_rgba(),
+                font_px: self.font_px(),
+            };
+            let list = cx.new(|cx| {
+                let mut state = gpui_kit::component::list::ListState::new(delegate, window, cx);
+                state.set_selectable(false, cx);
+                state
+            });
+            self.shortcuts_list = Some(list);
+        } else {
+            self.refresh_shortcuts_delegate(cx);
+        }
+    }
+}
+
+pub struct ShortcutsDelegate {
+    apps: Vec<duodeck_core::apps::AppEntry>,
+    pins: Vec<String>,
+    kb: gpui::WeakEntity<Keyboard>,
+    font_family: SharedString,
+    accent: u32,
+    dark_fill: u32,
+    muted: u32,
+    text: u32,
+    font_px: f32,
+}
+
+impl gpui_kit::component::list::ListDelegate for ShortcutsDelegate {
+    type Item = gpui_kit::component::list::ListItem;
+
+    fn items_count(&self, _section: usize, _cx: &gpui::App) -> usize {
+        self.apps.len()
+    }
+
+    fn set_selected_index(
+        &mut self,
+        _selected: Option<gpui_kit::component::IndexPath>,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<gpui_kit::component::list::ListState<Self>>,
+    ) {
+    }
+
+    fn render_item(
+        &mut self,
+        index: gpui_kit::component::IndexPath,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<gpui_kit::component::list::ListState<Self>>,
+    ) -> Option<Self::Item> {
+        use gpui::InteractiveElement as _;
+        let app = self.apps.get(index.row)?.clone();
+        let pinned = self.pins.iter().any(|p| p == &app.id);
+        let kb = self.kb.clone();
+        let id = app.id.clone();
+        let row = div()
+            .flex()
+            .items_center()
+            .gap(px(14.))
+            .w_full()
+            .h(px(64.))
+            .child(
+                div()
+                    .id(format!("pin-{id}"))
+                    .w(px(48.))
+                    .h(px(48.))
+                    .rounded(px(10.))
+                    .bg(rgba(if pinned { self.accent } else { self.dark_fill }))
+                    .border_1()
+                    .border_color(rgba(self.muted))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .on_click(move |_ev, _window, cx| {
+                        let id = id.clone();
+                        if let Some(this) = kb.upgrade() {
+                            let _ = this.update(cx, |this, cx| {
+                                this.toggle_pin(&id, cx);
+                            });
+                        }
+                    })
+                    .child(
+                        gpui_kit::component::Icon::new(if pinned {
+                            gpui_kit::assets::IconName::Pin
+                        } else {
+                            gpui_kit::assets::IconName::PinOff
+                        })
+                        .size(px(26.))
+                        .text_color(rgba(if pinned { 0xffffffff } else { self.text })),
+                    ),
+            )
+            .child(
+                div()
+                    .w(px(40.))
+                    .flex()
+                    .justify_center()
+                    .text_size(px(self.font_px))
+                    .text_color(rgba(self.text))
+                    .font_family(self.font_family.clone())
+                    .child(duodeck_core::apps::glyph(&app)),
+            )
+            .child(
+                div()
+                    .text_size(px(self.font_px))
+                    .text_color(rgba(self.text))
+                    .font_family(self.font_family.clone())
+                    .child(app.name.clone()),
+            );
+        Some(
+            gpui_kit::component::list::ListItem::new(index.row)
+                .h(px(64.))
+                .child(row),
+        )
+    }
 }
