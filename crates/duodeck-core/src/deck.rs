@@ -255,7 +255,7 @@ pub fn deck_layout_opts(
             // Mode switch: a single round button at the strip's right
             // end (where the old ToPad round sat) switches to the pad
             // view. Only mode_tabs.1 is live; .0 is a zero rect.
-            let pad_tab = centered_square(0.9395 * w, strip.y + strip.h / 2.0, strip.h);
+            let pad_tab = centered_square(0.9395 * w, strip.y + strip.h / 2.0, 0.1146 * h);
             let keys_tab = Rect {
                 x: 0.0,
                 y: 0.0,
@@ -395,12 +395,7 @@ pub fn deck_layout_opts(
             // (where the old Keyboard round sat) switches to the keys
             // view. Only mode_tabs.1 is live; .0 is a zero rect so pad
             // drags at the right edge keep working.
-            let pad_tab = Rect {
-                x: 0.9248 * w + d / 2.0 - strip.h,
-                y: 0.7487 * h - strip.h / 2.0,
-                w: strip.h,
-                h: strip.h,
-            };
+            let pad_tab = centered_square(0.9248 * w, 0.7487 * h, d);
             let keys_tab = Rect {
                 x: 0.0,
                 y: 0.0,
