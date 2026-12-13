@@ -10,6 +10,7 @@ use duodeck_core::status::Tone;
 use crate::keyboard::Keyboard;
 use crate::render::{candidate_strip, key_element};
 use gpui_kit::component::Sizable as _;
+use gpui_kit::component::button::ButtonVariants as _;
 
 fn tone_color(k: &Keyboard, tone: Tone) -> u32 {
     match tone {
@@ -89,80 +90,96 @@ pub fn render_deck(k: &Keyboard) -> Div {
         );
     } else {
         for (item, rect) in &deck.strip_items {
-            let bg: u32;
-            let border: Option<u32>;
-            let fg: u32;
-            let size: f32;
             match item {
-                StripItem::Workspace(n) => {
-                    if k.active_ws == Some(*n) {
-                        bg = k.theme.key_toggled.to_u32_rgba();
-                        border = Some(k.theme.key_toggled_border.to_u32_rgba());
-                        fg = k.theme.accent.to_u32_rgba();
+                StripItem::Menu | StripItem::Tile => {
+                    let size = if matches!(item, StripItem::Menu) {
+                        k.font_px()
                     } else {
-                        bg = k.theme.key_fill_pressed.to_u32_rgba();
-                        border = Some(k.theme.key_border.to_u32_rgba());
-                        fg = k.theme.text.to_u32_rgba();
+                        k.small_font_px() * 1.15
+                    };
+                    let mut cell = div()
+                        .absolute()
+                        .left(px(rect.x + g / 2.0))
+                        .top(px(rect.y + g / 2.0))
+                        .w(px(rect.w - g))
+                        .h(px(rect.h - g))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(cr))
+                        .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                        .text_color(rgba(k.theme.text.to_u32_rgba()))
+                        .text_size(px(size))
+                        .font_family(family.clone())
+                        .font_weight(weight);
+                    if matches!(item, StripItem::Menu) {
+                        // The official Omarchy mark: glyph U+E900 of the
+                        // `omarchy` icon font (the bar's menu button).
+                        cell = cell
+                            .font_family(SharedString::from("omarchy"))
+                            .text_size(px(size * 1.15))
+                            .child("\u{e900}");
+                    } else {
+                        let layout = k
+                            .status
+                            .layout
+                            .unwrap_or(duodeck_core::status::WorkspaceLayout::Tiling);
+                        cell = cell.child(layout.icon());
                     }
-                    size = k.font_px();
+                    root = root.child(cell);
                 }
-                StripItem::Esc
-                | StripItem::Tab
-                | StripItem::CtrlC
-                | StripItem::CtrlD
-                | StripItem::CtrlL
-                | StripItem::CtrlR
-                | StripItem::Tile => {
-                    bg = k.theme.key_fill.to_u32_rgba();
-                    border = None;
-                    fg = k.theme.text.to_u32_rgba();
-                    size = k.small_font_px() * 1.15;
-                }
-                StripItem::Menu => {
-                    bg = k.theme.key_fill.to_u32_rgba();
-                    border = None;
-                    fg = k.theme.text.to_u32_rgba();
-                    size = k.font_px();
+                _ => {
+                    let (id, primary) = match item {
+                        StripItem::Workspace(n) => {
+                            (format!("strip-ws-{n}"), k.active_ws == Some(*n))
+                        }
+                        StripItem::Esc => ("strip-esc".to_string(), false),
+                        StripItem::Tab => ("strip-tab".to_string(), false),
+                        StripItem::CtrlC => ("strip-ctrlc".to_string(), false),
+                        StripItem::CtrlD => ("strip-ctrld".to_string(), false),
+                        StripItem::CtrlL => ("strip-ctrll".to_string(), false),
+                        StripItem::CtrlR => ("strip-ctrlr".to_string(), false),
+                        _ => unreachable!(),
+                    };
+                    let (bg, fg, border_c) = if primary {
+                        (
+                            k.theme.key_toggled.to_u32_rgba(),
+                            k.theme.accent.to_u32_rgba(),
+                            Some(k.theme.key_toggled_border.to_u32_rgba()),
+                        )
+                    } else if matches!(item, StripItem::Workspace(_)) {
+                        (
+                            k.theme.key_fill_pressed.to_u32_rgba(),
+                            k.theme.text.to_u32_rgba(),
+                            Some(k.theme.key_border.to_u32_rgba()),
+                        )
+                    } else {
+                        (k.theme.key_fill.to_u32_rgba(), k.theme.text.to_u32_rgba(), None)
+                    };
+                    let mut btn = gpui_kit::component::button::Button::new(id)
+                        .with_size(gpui_kit::component::Size::Medium)
+                        .label(item.label())
+                        .secondary()
+                        .bg(rgba(bg))
+                        .text_color(rgba(fg));
+                    btn = btn.w(px(rect.w - g)).h(px(rect.h - g));
+                    if let Some(bc) = border_c {
+                        btn = btn.border_1().border_color(rgba(bc));
+                    }
+                    root = root.child(
+                        div()
+                            .absolute()
+                            .left(px(rect.x + g / 2.0))
+                            .top(px(rect.y + g / 2.0))
+                            .w(px(rect.w - g))
+                            .h(px(rect.h - g))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .child(btn),
+                    );
                 }
             }
-
-            let mut cell = div()
-                .absolute()
-                .left(px(rect.x + g / 2.0))
-                .top(px(rect.y + g / 2.0))
-                .w(px(rect.w - g))
-                .h(px(rect.h - g))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(cr))
-                .bg(rgba(bg))
-                .text_color(rgba(fg))
-                .text_size(px(size))
-                .font_family(family.clone())
-                .font_weight(weight);
-            if let Some(b) = border {
-                cell = cell.border_1().border_color(rgba(b));
-            }
-            match item {
-                StripItem::Menu => {
-                    // The official Omarchy mark: glyph U+E900 of the `omarchy`
-                    // icon font that Omarchy installs (the bar's menu button).
-                    cell = cell
-                        .font_family(SharedString::from("omarchy"))
-                        .text_size(px(size * 1.15))
-                        .child("\u{e900}");
-                }
-                StripItem::Tile => {
-                    let layout = k
-                        .status
-                        .layout
-                        .unwrap_or(duodeck_core::status::WorkspaceLayout::Tiling);
-                    cell = cell.child(layout.icon());
-                }
-                _ => cell = cell.child(item.label()),
-            }
-            root = root.child(cell);
         }
 
         // Bar widgets mirrored from the top bar's right section.
@@ -283,32 +300,33 @@ pub fn render_deck(k: &Keyboard) -> Div {
 
     // 4. Round buttons.
     for (btn, rect) in &deck.rounds {
-        let fg = k.theme.text.to_u32_rgba();
-        let el = div()
-            .absolute()
-            .left(px(rect.x))
-            .top(px(rect.y))
-            .w(px(rect.w))
-            .h(px(rect.h))
-            .rounded_full()
-            .bg(rgba(k.theme.key_fill.to_u32_rgba()))
-            .flex()
-            .items_center()
-            .justify_center()
-            .text_color(rgba(fg))
-            .text_size(px(k.font_px() * 1.25))
-            .font_family(family.clone())
-            .font_weight(weight)
-            .child(
-                gpui_kit::component::Icon::new(match btn {
-                    RoundButton::Mic => gpui_kit::assets::IconName::Mic,
-                    RoundButton::Settings => gpui_kit::assets::IconName::Settings,
-                    RoundButton::Close => gpui_kit::assets::IconName::X,
-                })
-                .text_color(rgba(fg))
-                .with_size(gpui_kit::component::Size::Size(px(k.font_px() * 1.25))),
-            );
-        root = root.child(el);
+        let (id, icon) = match btn {
+            RoundButton::Mic => ("deck-mic", gpui_kit::assets::IconName::Mic),
+            RoundButton::Settings => ("deck-settings", gpui_kit::assets::IconName::Settings),
+            RoundButton::Close => ("deck-close", gpui_kit::assets::IconName::X),
+        };
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    gpui_kit::component::button::Button::new(id)
+                        .secondary()
+                        .icon(gpui_kit::component::Icon::new(icon))
+                        .with_size(gpui_kit::component::Size::Size(px(rect.w)))
+                        .rounded(gpui_kit::component::button::ButtonRounded::Size(
+                            px(rect.w / 2.0),
+                        ))
+                        .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                        .text_color(rgba(k.theme.text.to_u32_rgba())),
+                ),
+        );
     }
 
     // 5. Mode switch: one round button (the other view's icon), like
@@ -326,15 +344,19 @@ pub fn render_deck(k: &Keyboard) -> Div {
                 .top(px(rect.y))
                 .w(px(rect.w))
                 .h(px(rect.h))
-                .rounded_full()
-                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
                 .flex()
                 .items_center()
                 .justify_center()
                 .child(
-                    gpui_kit::component::Icon::new(icon)
-                        .text_color(rgba(k.theme.text.to_u32_rgba()))
-                        .with_size(gpui_kit::component::Size::Size(px(rect.w * 0.52))),
+                    gpui_kit::component::button::Button::new("deck-mode")
+                        .secondary()
+                        .icon(gpui_kit::component::Icon::new(icon))
+                        .with_size(gpui_kit::component::Size::Size(px(rect.w)))
+                        .rounded(gpui_kit::component::button::ButtonRounded::Size(
+                            px(rect.w / 2.0),
+                        ))
+                        .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                        .text_color(rgba(k.theme.text.to_u32_rgba())),
                 ),
         );
     }
@@ -534,15 +556,18 @@ pub fn render_reset_alert(
             s,
         ));
     }
-    for (rect, label, bg, fg) in [
-        (
-            r.cancel,
-            "Cancel",
-            k.theme.key_fill.to_u32_rgba(),
-            k.theme.text.to_u32_rgba(),
-        ),
-        (r.confirm, "Reset", 0xe06c75ff, 0xffffffff),
+    for (rect, id, label, danger) in [
+        (r.cancel, "reset-cancel", "Cancel", false),
+        (r.confirm, "reset-confirm", "Reset", true),
     ] {
+        let btn = gpui_kit::component::button::Button::new(id).large().label(label);
+        let btn = if danger {
+            btn.danger().bg(rgba(0xe06c75ff)).text_color(rgba(0xffffffff))
+        } else {
+            btn.secondary()
+                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                .text_color(rgba(k.theme.text.to_u32_rgba()))
+        };
         root = root.child(
             div()
                 .absolute()
@@ -553,12 +578,7 @@ pub fn render_reset_alert(
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(cr))
-                .bg(rgba(bg))
-                .text_size(px(k.font_px()))
-                .font_family(family.clone())
-                .text_color(rgba(fg))
-                .child(label),
+                .child(btn),
         );
     }
     root
