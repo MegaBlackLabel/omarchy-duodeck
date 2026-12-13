@@ -508,7 +508,7 @@ pub fn reset_alert_text_h(body_size: f32) -> f32 {
 }
 
 pub fn reset_alert_rects(window: Rect, text_h: f32) -> ResetAlertRects {
-    let pw = (window.w * 0.8).min(560.0);
+    let pw = (window.w * 0.92).min(900.0);
     let gap = (0.012 * window.w).max(8.0);
     let bh = (window.h * 0.09).max(52.0);
     let ph = (text_h + gap * 2.0 + bh).min(window.h * 0.92);

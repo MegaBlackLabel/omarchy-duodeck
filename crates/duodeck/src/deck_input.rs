@@ -39,7 +39,7 @@ impl Keyboard {
             };
             let rects = duodeck_core::deck::reset_alert_rects(
                 win,
-                duodeck_core::deck::reset_alert_text_h(self.font_px() * 0.8),
+                duodeck_core::deck::reset_alert_text_h(self.font_px() * 1.15),
             );
             match duodeck_core::deck::reset_alert_hit(&rects, x, y) {
                 Some(duodeck_core::deck::ResetHit::Confirm) => {

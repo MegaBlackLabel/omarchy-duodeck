@@ -424,7 +424,7 @@ pub fn render_reset_alert(
     };
     let r = duodeck_core::deck::reset_alert_rects(
         win,
-        duodeck_core::deck::reset_alert_text_h(k.font_px() * 0.8),
+        duodeck_core::deck::reset_alert_text_h(k.font_px() * 1.15),
     );
     // Always present in the tree (offscreen when inactive): this GPUI
     // build drops the first text/image elements of a fresh subtree.
@@ -527,12 +527,12 @@ pub fn render_reset_alert(
                     ),
             )
     };
-    let body_size = k.font_px() * 0.8;
+    let body_size = k.font_px() * 1.15;
     let dy = body_size * 1.35;
     let body_top = r.panel.y + 58. + dy_off;
     root = root.child(line(
         r.panel.y + 18. + dy_off,
-        22.,
+        body_size,
         k.theme.text.to_u32_rgba(),
         "Factory reset",
     ));
@@ -571,7 +571,16 @@ pub fn render_reset_alert(
         (r.cancel, "reset-cancel", "Cancel", false),
         (r.confirm, "reset-confirm", "Reset", true),
     ] {
-        let btn = gpui_kit::component::button::Button::new(id).large().label(label);
+        let btn = gpui_kit::component::button::Button::new(id)
+            .large()
+            .child(
+                div()
+                    .text_size(px(body_size))
+                    .font_family(family.clone())
+                    .child(label),
+            )
+            .w(px(rect.w))
+            .h(px(rect.h));
         let btn = if danger {
             btn.danger().bg(rgba(0xe06c75ff)).text_color(rgba(0xffffffff))
         } else {

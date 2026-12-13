@@ -141,7 +141,7 @@ pub fn settings_layout(w: f32, h: f32) -> SettingsLayout {
             x: w - 198.0,
             y: 16.0,
             w: 182.0,
-            h: 56.0,
+            h: 84.0,
         },
         content: Rect {
             x: rail_w,
@@ -390,8 +390,8 @@ impl Keyboard {
 
 fn reset_button_rect(c: Rect) -> Rect {
     Rect {
-        x: c.x + 32.0,
-        y: c.y + 252.0,
+        x: c.x + (c.w - 560.0) / 2.0,
+        y: c.y + 280.0,
         w: 560.0,
         h: 64.0,
     }
@@ -513,7 +513,7 @@ fn render_lock_view(
     let dim = k.theme.text_dim.to_u32_rgba();
     let fg = k.theme.text.to_u32_rgba();
     let heading = k.font_px() * 1.15;
-    let label_size = k.font_px();
+    let label_size = content_btn_px(k.font_px());
     let family = SharedString::from(k.config.font_family.clone());
     let make_label = |text: &'static str| {
         let family = family.clone();
@@ -548,8 +548,9 @@ fn render_lock_view(
             form = form.child(
                 gpui_kit::component::form::field().label_fn(make_label(*label)).child(
                     gpui_kit::component::input::NumberInput::new(&inputs[i])
-                        .with_size(gpui_kit::component::Size::Large)
-                        .w(px(260.)),
+                        .with_size(gpui_kit::component::Size::Size(px(42.)))
+                        .w(px(340.))
+                        .h(px(79.)),
                 ),
             );
         }
@@ -586,7 +587,7 @@ fn render_lock_view(
         dim,
         false,
         x0,
-        c.y + 520.0,
+        c.y + 560.0,
         cw,
     ));
     root
@@ -658,7 +659,7 @@ fn render_power_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         k.theme.text_dim.to_u32_rgba(),
         false,
         x0,
-        c.y + 132.0 + 2.0 * 76.0 + 64.0 + 16.0,
+        c.y + 132.0 + 2.0 * 88.0 + 64.0 + 16.0,
         cw,
     ));
     root
@@ -683,12 +684,18 @@ fn render_reset_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> Div {
         div()
             .absolute()
             .left(px(x0))
-            .top(px(c.y + 84.0))
+            .top(px(c.y + 104.0))
             .w(px(cw))
             .child(
                 gpui_kit::component::alert::Alert::error(
                     "settings-reset-alert",
-                    "This deletes the unlock pattern and restores lock settings to defaults. Your files and apps are kept.",
+                    gpui_kit::component::text::Text::from(
+                        gpui_kit::component::text::TextView::markdown(
+                            "settings-reset-alert-text",
+                            "This deletes the unlock pattern and restores lock settings to defaults. Your files and apps are kept.",
+                        )
+                        .text_size(px(content_btn_px(k.font_px()))),
+                    ),
                 )
                 .with_size(gpui_kit::component::Size::Large)
                 .w(px(cw)),
@@ -746,7 +753,7 @@ fn settings_list_rect(c: Rect, tab: SettingsTab) -> Rect {
             x: c.x + 32.0,
             y: c.y + 172.0,
             w: c.w - 64.0,
-            h: 324.0,
+            h: 700.0,
         },
         _ => Rect {
             x: 0.0,
@@ -770,7 +777,7 @@ fn settings_max_scroll(k: &Keyboard, lay: &SettingsLayout) -> f32 {
         _ => return 0.0,
     };
     let row_h = match k.settings.tab {
-        SettingsTab::Buttons => 72.0,
+        SettingsTab::Buttons => 112.0,
         _ => 64.0,
     };
     ((rows as f32 * row_h) - area.h).max(0.0)
@@ -780,17 +787,18 @@ fn settings_max_scroll(k: &Keyboard, lay: &SettingsLayout) -> f32 {
 fn buttons_layer_rect(c: Rect, i: usize) -> Rect {
     Rect {
         x: c.x + 32.0 + i as f32 * 228.0,
-        y: c.y + 92.0,
+        y: c.y + 104.0,
         w: 220.0,
         h: 64.0,
     }
 }
 
 fn power_button_rect(c: Rect, i: usize) -> Rect {
+    let w = (c.w - 64.0) * 0.6;
     Rect {
-        x: c.x + 32.0,
-        y: c.y + 132.0 + i as f32 * 76.0,
-        w: (c.w - 64.0) * 0.6,
+        x: c.x + (c.w - w) / 2.0,
+        y: c.y + 132.0 + i as f32 * 88.0,
+        w,
         h: 64.0,
     }
 }
@@ -827,9 +835,9 @@ fn render_shortcuts_view(k: &Keyboard, lay: &SettingsLayout, mut root: Div) -> D
             div()
                 .absolute()
                 .left(px(area.x))
-                .top(px(area.y))
+                .top(px(area.y + 20.))
                 .w(px(area.w))
-                .h(px(area.h))
+                .h(px(area.h - 40.))
                 .child(gpui_kit::component::list::List::new(list).size_full()),
         );
     }
@@ -935,12 +943,12 @@ fn render_buttons_view(
                             .text_size(px(content_btn_px(k.font_px())))
                             .font_family(family.clone())
                             .text_color(rgba(label_color))
-                            .w(px(500.))
+                            .w(px(620.))
                             .truncate()
                             .child(current_label),
                     )
-                    .w(px(520.))
-                    .h(px(56.)),
+                    .w(px(640.))
+                    .h(px(101.)),
             )
             .dropdown_menu(move |menu, _window, _cx| {
                 let mut menu = menu;
@@ -1001,7 +1009,7 @@ fn render_buttons_view(
                     .label_fn({
                         let family = family.clone();
                         let label_text = name.clone();
-                        let label_size = k.font_px();
+                        let label_size = content_btn_px(k.font_px());
                         move |_w: &mut gpui::Window, _cx: &mut gpui::App| {
                             div()
                                 .text_size(px(label_size))
@@ -1038,7 +1046,7 @@ fn render_buttons_view(
             fg,
             false,
             x0,
-            c.y + 664.0,
+            c.y + 888.0,
             cw,
         ));
     }
@@ -1503,6 +1511,38 @@ mod tests {
         };
         // "workspace" at the 32.2px title size needs ~174px + padding.
         assert!(buttons_layer_rect(c, 3).w >= 200.0);
+    }
+
+    #[test]
+    fn close_button_is_one_point_five_times_taller() {
+        let lay = settings_layout(1280.0, 960.0);
+        assert!((lay.close.h - 84.0).abs() < 0.01);
+    }
+
+    #[test]
+    fn power_buttons_centered_with_gaps() {
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 960.0,
+        };
+        let r0 = power_button_rect(c, 0);
+        let r1 = power_button_rect(c, 1);
+        assert!((r0.x - (c.x + (c.w - r0.w) / 2.0)).abs() < 0.01);
+        assert!((r1.y - r0.y - (r0.h + 24.0)).abs() < 0.01);
+    }
+
+    #[test]
+    fn reset_button_centered_horizontally() {
+        let c = Rect {
+            x: 256.0,
+            y: 0.0,
+            w: 1024.0,
+            h: 960.0,
+        };
+        let r = reset_button_rect(c);
+        assert!((r.x - (c.x + (c.w - r.w) / 2.0)).abs() < 0.01);
     }
 }
 

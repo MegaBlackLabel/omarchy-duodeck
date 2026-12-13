@@ -406,3 +406,12 @@ Not done; no packages installed.
 - Buttons: 行ごとに Form + DropdownButton 化。適用中のプリセット名がボタンラベルに表示され、メニューから選択即適用。上書き時のみ「Reset to default」をメニュー末尾に表示。スクロールはクリップビューポート固定+内側オフセット方式。
 - Factory Reset: 警告文を Alert (error) 化し、押せなかったボタン (テキストに隠れて不可視だった) を表示位置とサイズを直して実装。
 - 検証 (2026-12-13, 実機): core 190 tests pass、app テストは `cargo check --tests` (aarch64) で型検証のみ (ホストnativeリンクは cross 環境変数の影響で不可)。release build sha256 `318e70a9…` をデプロイし、uinput 注入で操作検証: NumberInput ステッパー (300→360→300 で復元)、Switch (On/Off 復元)、Power 60%幅の内外タップ判定、ピン切替 (追加→解除で復元)、ドロップダウン選択 (A: Enter→Next wallpaper) と Reset to default (Enter に復元)、Buttons スクロール (クリップ固定)、リセット確認パネル表示 (実行せず再起動で閉じた)。レビュー指摘のスクロールクリップ移動と List 選択ハイライトも修正済み。
+
+## 設定画面 polish 第2弾 (2026-12-13 JST)
+
+- Close ボタン高さを ×1.5 (56→84px)。Lock の NumberInput は高さ79px + `Size::Size(px(42))` カスタムサイズで数字文字も拡大し、ラベル (タイトルサイズ) と釣り合わせた (49px では数字が横クリップするため42pxが実機での最適値)。
+- Power ボタンを左右中央に配置し、間隔を24pxに拡大。
+- Factory Reset: 説明文を Alert の TextView (markdown) 経由でタイトルサイズに拡大 (Alert の `title()` は文字列専用のため本文は TextView で渡す)。ボタンは左右中央配置。確認画面は gpui-kit `# AlertDialog` の採用を検討したが、`Root` 統合が必要で layer-shell の描画リスクが利益を上回るため不採用。代わりにカスタム確認パネルの本文・タイトル・ボタン文字をタイトルサイズにし、パネル幅上限を 560→900px に広げて文字のはみ出しを解消。
+- Buttons: DropdownButton 高さを ×1.8 (101px)、幅640px、行ラベルをタイトルサイズに。リスト表示高さを拡大し scroll 行高を追随。
+- Shortcuts: リストの上下に20pxマージン。
+- 検証: cross build 成功 (sha256 `e86f74d0…`)、全タブを grim で確認 (Lock 数字のクリップ無し、Power 中央寄せ、確認パネルの文字収まり、Cancel ボタン中心タップで閉じること含む)。レビューで発見した確認パネルの描画/ヒット矩形ズレ (旧 0.8 倍で計算していたタップ判定が警告文上で Confirm になる危険な不整合) と Close ボタンとレイヤーボタンの重なりを修正済み。操作検証は前ラウンドの経路を再利用 (ステッパー/ドロップダウン等は前ラウンドで確認済み)。
