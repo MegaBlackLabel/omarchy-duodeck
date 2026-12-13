@@ -252,15 +252,15 @@ pub fn deck_layout_opts(
                 ),
             ];
 
-            // Mode tabs hug the strip's right end: two strip-height
-            // squares, pad tab where the old ToPad round sat.
-            let tab_gap = 0.006 * w;
+            // Mode switch: a single round button at the strip's right
+            // end (where the old ToPad round sat) switches to the pad
+            // view. Only mode_tabs.1 is live; .0 is a zero rect.
             let pad_tab = centered_square(0.9395 * w, strip.y + strip.h / 2.0, strip.h);
             let keys_tab = Rect {
-                x: pad_tab.x - tab_gap - strip.h,
-                y: strip.y,
-                w: strip.h,
-                h: strip.h,
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
             };
             let mode_tabs = (keys_tab, pad_tab);
 
@@ -391,11 +391,10 @@ pub fn deck_layout_opts(
                 ),
             ];
 
-            // Mode tabs sit in the right column where the keyboard round
-            // used to be, right-aligned with the Close round below. The
-            // pair overlaps the pad's right slice by design (owner
-            // preference for full-size tap targets).
-            let tab_gap = 0.006 * w;
+            // Mode switch: a single round button in the right column
+            // (where the old Keyboard round sat) switches to the keys
+            // view. Only mode_tabs.1 is live; .0 is a zero rect so pad
+            // drags at the right edge keep working.
             let pad_tab = Rect {
                 x: 0.9248 * w + d / 2.0 - strip.h,
                 y: 0.7487 * h - strip.h / 2.0,
@@ -403,10 +402,10 @@ pub fn deck_layout_opts(
                 h: strip.h,
             };
             let keys_tab = Rect {
-                x: pad_tab.x - tab_gap - strip.h,
-                y: pad_tab.y,
-                w: strip.h,
-                h: strip.h,
+                x: 0.0,
+                y: 0.0,
+                w: 0.0,
+                h: 0.0,
             };
             let mode_tabs = (keys_tab, pad_tab);
 
@@ -452,11 +451,11 @@ pub fn deck_layout_opts(
 }
 
 pub fn deck_hit(l: &DeckLayout, x: f32, y: f32) -> DeckHit {
-    if l.mode_tabs.0.contains(x, y) {
-        return DeckHit::ModeTab(DeckView::Keys);
-    }
     if l.mode_tabs.1.contains(x, y) {
-        return DeckHit::ModeTab(DeckView::Pad);
+        return DeckHit::ModeTab(match l.view {
+            DeckView::Keys => DeckView::Pad,
+            DeckView::Pad => DeckView::Keys,
+        });
     }
     for (btn, r) in &l.rounds {
         if r.contains(x, y) {
@@ -801,11 +800,9 @@ mod tests {
             pad_tab.x
         );
         assert!(pad_tab.y < 60.0, "tabs should sit in the strip");
-        assert!(approx(keys_tab.w, pad_tab.w));
-        assert!(approx(keys_tab.h, pad_tab.h));
         assert!(
-            keys_tab.x + keys_tab.w <= pad_tab.x + 0.5,
-            "keys tab sits left of pad tab"
+            approx(keys_tab.w, 0.0) && approx(keys_tab.h, 0.0),
+            "only the pad tab is live in keys view"
         );
     }
 
@@ -826,27 +823,27 @@ mod tests {
             "tabs right edge should align with the close round"
         );
         assert!(
-            keys_tab.x + keys_tab.w <= pad_tab.x + 0.5,
-            "keys tab sits left of pad tab"
+            approx(keys_tab.w, 0.0) && approx(keys_tab.h, 0.0),
+            "only the keyboard button (mode_tabs.1) is live in pad view"
         );
     }
 
     #[test]
-    fn mode_tabs_hit_in_both_views() {
-        for view in [DeckView::Keys, DeckView::Pad] {
-            let l = deck_layout(800.0, 600.0, view);
-            let (keys_tab, pad_tab) = l.mode_tabs;
-            assert_eq!(
-                deck_hit(&l, keys_tab.x + keys_tab.w / 2.0, keys_tab.y + keys_tab.h / 2.0),
-                DeckHit::ModeTab(DeckView::Keys),
-                "{view:?} keys tab center",
-            );
-            assert_eq!(
-                deck_hit(&l, pad_tab.x + pad_tab.w / 2.0, pad_tab.y + pad_tab.h / 2.0),
-                DeckHit::ModeTab(DeckView::Pad),
-                "{view:?} pad tab center",
-            );
-        }
+    fn mode_tab_switches_to_the_other_view_from_its_single_button() {
+        let keys = deck_layout(800.0, 600.0, DeckView::Keys);
+        let pad_tab = keys.mode_tabs.1;
+        assert_eq!(
+            deck_hit(&keys, pad_tab.x + pad_tab.w / 2.0, pad_tab.y + pad_tab.h / 2.0),
+            DeckHit::ModeTab(DeckView::Pad),
+            "keys view button switches to pad"
+        );
+        let pad = deck_layout(800.0, 600.0, DeckView::Pad);
+        let keys_btn = pad.mode_tabs.1;
+        assert_eq!(
+            deck_hit(&pad, keys_btn.x + keys_btn.w / 2.0, keys_btn.y + keys_btn.h / 2.0),
+            DeckHit::ModeTab(DeckView::Keys),
+            "pad view button switches to keys"
+        );
     }
 
     #[test]

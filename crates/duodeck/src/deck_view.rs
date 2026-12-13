@@ -311,48 +311,30 @@ pub fn render_deck(k: &Keyboard) -> Div {
         root = root.child(el);
     }
 
-    // 5. Keys/Pad mode tabs (GPUI-Kit TabBar visuals; taps are routed by
-    // deck_hit to DeckHit::ModeTab, like every other deck control).
+    // 5. Mode switch: one round button (the other view's icon), like
+    // the other deck rounds. Hidden while composing / post-space hint,
+    // when the strip shows candidates.
     if !composing && !k.post_space_hint() {
-        let (keys_rect, pad_rect) = deck.mode_tabs;
-        let x = keys_rect.x;
-        let y = keys_rect.y;
-        let w = (pad_rect.x + pad_rect.w) - x;
-        let h = keys_rect.h.max(pad_rect.h);
-        let selected = if deck.view == DeckView::Keys { 0 } else { 1 };
+        let (rect, icon) = match deck.view {
+            DeckView::Keys => (deck.mode_tabs.1, gpui_kit::assets::IconName::Mouse),
+            DeckView::Pad => (deck.mode_tabs.1, gpui_kit::assets::IconName::Keyboard),
+        };
         root = root.child(
             div()
                 .absolute()
-                .left(px(x))
-                .top(px(y))
-                .w(px(w))
-                .h(px(h))
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.w))
+                .h(px(rect.h))
+                .rounded_full()
+                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
                 .flex()
                 .items_center()
-                .justify_end()
-                .text_color(rgba(k.theme.text.to_u32_rgba()))
+                .justify_center()
                 .child(
-                    gpui_kit::component::tab::TabBar::new("deck-mode")
-                        .underline()
-                        .large()
-                        .selected_index(selected)
-                        .on_click(|_, _, _| {})
-                        .child(
-                            gpui_kit::component::tab::Tab::new().icon(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::assets::IconName::Keyboard,
-                                )
-                                .text_color(rgba(k.theme.text.to_u32_rgba())),
-                            ),
-                        )
-                        .child(
-                            gpui_kit::component::tab::Tab::new().icon(
-                                gpui_kit::component::Icon::new(
-                                    gpui_kit::assets::IconName::Mouse,
-                                )
-                                .text_color(rgba(k.theme.text.to_u32_rgba())),
-                            ),
-                        ),
+                    gpui_kit::component::Icon::new(icon)
+                        .text_color(rgba(k.theme.text.to_u32_rgba()))
+                        .with_size(gpui_kit::component::Size::Size(px(rect.w * 0.52))),
                 ),
         );
     }
