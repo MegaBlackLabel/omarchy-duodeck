@@ -196,9 +196,28 @@ fn focused_monitor_name() -> Option<String> {
     duodeck_core::hypr::focused_monitor(&String::from_utf8_lossy(&out.stdout))
 }
 
-/// Focuses `focus_monitor` and waits until Hyprland reports it, then runs the
-/// shell line. The old fixed 150 ms sleep could lose the race against the
-/// deck's own touch moving focus to DP-1, which opened menus there.
+/// What `run_sh` must do about monitor focus before launching.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FocusAction {
+    /// Target monitor already focused (e.g. duo-pin-dsi1 refocused
+    /// after the deck touch): launch immediately, no dispatch/poll.
+    LaunchNow,
+    /// Focus elsewhere (or unknown): dispatch focus, then confirm.
+    FocusFirst,
+}
+
+fn focus_action(current: Option<&str>, target: &str) -> FocusAction {
+    if current == Some(target) {
+        FocusAction::LaunchNow
+    } else {
+        FocusAction::FocusFirst
+    }
+}
+
+/// Focuses `focus_monitor` (unless already focused) and waits until
+/// Hyprland reports it, then runs the shell line. The old fixed
+/// 150 ms sleep could lose the race against the deck's own touch
+/// moving focus to DP-1, which opened menus there.
 pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
     log::info!("duodeck: {tag}: {script}");
     let tag = tag.to_string();
@@ -209,26 +228,27 @@ pub fn run_sh(tag: &str, script: &str, focus_monitor: Option<&str>) {
         .name("duodeck-run".into())
         .spawn(move || {
             if let Some(m) = monitor.as_deref() {
-                let _ = Command::new("hyprctl")
-                    .arg("dispatch")
-                    .arg(format!("hl.dsp.focus({{ monitor = \"{m}\" }})"))
-                    .stdin(Stdio::null())
-                    .stdout(Stdio::null())
-                    .stderr(Stdio::null())
-                    .status();
-
-                let deadline = Instant::now() + Duration::from_millis(300);
-                loop {
-                    if focused_monitor_name().as_deref() == Some(m) {
-                        break;
+                if focus_action(focused_monitor_name().as_deref(), m) == FocusAction::FocusFirst
+                {
+                    // Fire-and-forget dispatch (don't wait for hyprctl
+                    // to exit); the poll below confirms the focus.
+                    spawn_cmd(
+                        "hyprctl",
+                        &["dispatch", &format!("hl.dsp.focus({{ monitor = \"{m}\" }})")],
+                    );
+                    let deadline = Instant::now() + Duration::from_millis(300);
+                    loop {
+                        if focused_monitor_name().as_deref() == Some(m) {
+                            break;
+                        }
+                        if Instant::now() >= deadline {
+                            log::warn!(
+                                "duodeck: {tag}: {m} did not take focus within 300ms; running anyway"
+                            );
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(10));
                     }
-                    if Instant::now() >= deadline {
-                        log::warn!(
-                            "duodeck: {tag}: {m} did not take focus within 300ms; running anyway"
-                        );
-                        break;
-                    }
-                    thread::sleep(Duration::from_millis(10));
                 }
             }
 
@@ -514,6 +534,17 @@ Monitor DP-1:
             parse_overlay_namespaces(top, "DP-1"),
             vec!["omarchy-keyboard-panel-dismiss", "duodeck"]
         );
+    }
+
+    #[test]
+    fn focus_action_skips_dispatch_when_already_focused() {
+        // Already on the target monitor (e.g. duo-pin-dsi1 already
+        // refocused after the deck touch): no dispatch, no polling.
+        assert_eq!(focus_action(Some("DSI-1"), "DSI-1"), FocusAction::LaunchNow);
+        // Deck touch moved focus to DP-1 (or state unknown): dispatch
+        // and confirm before launching.
+        assert_eq!(focus_action(Some("DP-1"), "DSI-1"), FocusAction::FocusFirst);
+        assert_eq!(focus_action(None, "DSI-1"), FocusAction::FocusFirst);
     }
 
     #[test]
