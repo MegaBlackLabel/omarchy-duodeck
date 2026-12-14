@@ -434,3 +434,10 @@ Not done; no packages installed.
 - Buttons: レイヤーボタン列とリストの間にボタン1個分のマージン。ドロップダウンは Kit `DropdownButton` に戻し、メニュー背景色を gpui-kit テーマ同期 (`popover`/`popover_foreground` を Omarchy パレットから設定、起動時+テーマリロード時) でパネル色に合わせた。検証中に自前ドロップダウンも試作したが、この GPUI ビルドの fresh subtree 描画癖 (項目文字が描画されない) のため不採用。
 - 既知の制限: メニュー項目の文字サイズは Kit 固定 (`text_sm`) で拡大不可。メニューの初期スクロール位置が最下部に寄る癖がある (Kit popover の遅延測定起因とみられる)。項目はドラッグでスクロール可能。
 - 検証: cross build 成功 (sha256 `3b783bd8…`)、全タブを grim で確認。カスタムスイッチの ON/OFF (復元済み)、メニュー開閉を確認。core 190 tests pass。レビュー指摘で Buttons 行のスクロールずれ (culled 行のオフセット未補正) を修正。ドロップダウンのメニュー初期スクロールが最下部に寄る癖は Kit popover の測定起因で未解消 (項目はドラッグでスクロール可能)。
+
+## Buttons アラート方式への変更 (2026-12-13 JST)
+
+- Buttons 行を「現在の割り当てテキスト + Edit ボタン」に変更し、ドロップダウン (DropdownButton / Select) を廃止。Select は検証の結果、ドロップダウン項目がこの GPUI ビルドの描画癖で一切描画されなかったため不採用 (トリガー表示自体は問題なかった)。
+- Edit を押すと割り当て用アラートが開き、プリセット一覧 (上書き時は末尾に Reset to default) から選択して OK で反映、CANCEL で破棄する。gpui-kit `# AlertDialog` は `Root`/`WindowState` 前提で単体描画すると panic するため不採用とし、同じ見た目と操作の自前モーダルを実装 (reset 確認画面と同方式: deck ルート直下に常時マウントしてオフスクリーンで隠すことで項目文字の描画落ちを回避、テキストは複製描画)。
+- アラート幾何 (パネル/リスト/Cancel/OK 矩形) は core の `buttons_alert_rects` に純粋関数として追加し単体テスト付き。
+- 検証: cross build 成功 (sha256 `3b367f6e…`)、実機でアラート表示・選択ハイライト・OK 反映 (Enter→Escape→Back→Reset で復元)・CANCEL 破棄を確認 (全て元の設定に戻し済み)。core 191 tests pass。描画は deck ルート直下の単一サブツリーとして出す (設定画面の子要素として出すと項目文字が描画されなかった)。

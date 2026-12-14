@@ -110,6 +110,10 @@ pub struct SettingsState {
     pub btn_layer: String,
     pub btn_selected: String,
     pub preset_idx: usize,
+    pub btn_alert: Option<String>,
+    pub btn_alert_selected: Option<usize>,
+    pub btn_alert_scroll: f32,
+    pub btn_alert_down: Option<(i64, f32, f32, f32)>,
     pub drag: Option<(i64, f32, f32)>,
     pub pattern_flow: duodeck_core::pattern::PatternFlow,
     pub pattern_step: u8,
@@ -268,6 +272,16 @@ impl Keyboard {
 
     pub fn settings_down(&mut self, id: i64, x: f32, y: f32, cx: &mut Context<Self>) {
         let lay = settings_layout(self.width, self.height);
+        if self.settings.btn_alert.is_some() {
+            let rects = self.buttons_alert_rects_now();
+            if rects.list.contains(x, y) {
+                self.settings.btn_alert_down =
+                    Some((id, x, y, self.settings.btn_alert_scroll));
+            } else if !rects.panel.contains(x, y) {
+                self.close_buttons_alert(cx);
+            }
+            return;
+        }
         if lay.close.contains(x, y) {
             self.settings.open = false;
             cx.notify();
@@ -324,6 +338,17 @@ impl Keyboard {
             cx.notify();
             return true;
         }
+        if let Some((did, _sx, start_y, start_scroll)) = self.settings.btn_alert_down {
+            if did == id {
+                let rects = self.buttons_alert_rects_now();
+                let count = self.buttons_alert_count();
+                let max = (count as f32 * 56.0 - rects.list.h).max(0.0);
+                self.settings.btn_alert_scroll =
+                    (start_scroll + (start_y - y)).clamp(0.0, max);
+                cx.notify();
+                return true;
+            }
+        }
         let Some((did, start_y, start_scroll)) = self.settings.drag else {
             return false;
         };
@@ -343,6 +368,16 @@ impl Keyboard {
             self.settings.pattern_drawing = None;
             self.pattern_submit_draw(cx);
             return true;
+        }
+        if let Some((did, sx, sy, _)) = self.settings.btn_alert_down {
+            if did == id {
+                self.settings.btn_alert_down = None;
+                if (x - sx).abs() < 14.0 && (y - sy).abs() < 14.0 {
+                    self.buttons_alert_tap(x, y, cx);
+                }
+                cx.notify();
+                return true;
+            }
         }
         let Some((did, start_y, _)) = self.settings.drag else {
             return false;
@@ -968,83 +1003,48 @@ fn render_buttons_view(
             } else {
                 fg
             };
-            let kb_dd = kb.clone();
-            let layer_dd = layer_name.clone();
-            let name_dd = name.clone();
-            let overridden = binding.overridden;
-            let catalog_dd = catalog.clone();
-            let btn = gpui_kit::component::button::DropdownButton::new(format!(
-                "btn-dd-{layer_name}-{name}"
-            ))
-            .button(
-                gpui_kit::component::button::Button::new(format!("btn-cur-{name}"))
-                    .secondary()
-                    .child(
-                        div()
-                            .text_size(px(content_btn_px(k.font_px())))
-                            .font_family(family.clone())
-                            .text_color(rgba(label_color))
-                            .w(px(576.))
-                            .truncate()
-                            .child(current_label),
-                    )
-                    .w(px(596.))
-                    .h(px(101.)),
-            )
-            .dropdown_menu(move |menu, _window, _cx| {
-                let mut menu = menu;
-                for preset in &catalog_dd {
-                    let kb_i = kb_dd.clone();
-                    let layer_i = layer_dd.clone();
-                    let name_i = name_dd.clone();
-                    let pname = preset.name.clone();
-                    menu = menu.item(
-                        gpui_kit::component::menu::PopupMenuItem::new(preset.name.clone())
-                            .on_click(move |_ev, _window, cx| {
-                                if let Some(this) = kb_i.upgrade() {
-                                    let _ = this.update(cx, |this, cx| {
-                                        let path = home_bin("duo-buttons-config");
-                                        this.settings_exec(
-                                            cx,
-                                            vec![
-                                                path,
-                                                "set".to_string(),
-                                                layer_i.clone(),
-                                                name_i.clone(),
-                                                pname.clone(),
-                                            ],
-                                        );
-                                    });
-                                }
-                            }),
-                    );
-                }
-                if overridden {
-                    let kb_r = kb_dd.clone();
-                    let layer_r = layer_dd.clone();
-                    let name_r = name_dd.clone();
-                    menu = menu.separator().item(
-                        gpui_kit::component::menu::PopupMenuItem::new("Reset to default")
-                            .on_click(move |_ev, _window, cx| {
-                                if let Some(this) = kb_r.upgrade() {
-                                    let _ = this.update(cx, |this, cx| {
-                                        let path = home_bin("duo-buttons-config");
-                                        this.settings_exec(
-                                            cx,
-                                            vec![
-                                                path,
-                                                "reset".to_string(),
-                                                layer_r.clone(),
-                                                name_r.clone(),
-                                            ],
-                                        );
-                                    });
-                                }
-                            }),
-                    );
-                }
-                menu
-            });
+            let kb_edit = kb.clone();
+            let name_edit = name.clone();
+            let btn = div()
+                .flex()
+                .items_center()
+                .w(px(640.))
+                .h(px(101.))
+                .px(px(20.))
+                .rounded(px(12.))
+                .bg(rgba(k.theme.key_fill.to_u32_rgba()))
+                .border_1()
+                .border_color(rgba(k.theme.key_border.to_u32_rgba()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .text_size(px(content_btn_px(k.font_px())))
+                        .font_family(family.clone())
+                        .text_color(rgba(label_color))
+                        .truncate()
+                        .child(current_label),
+                )
+                .child(
+                    gpui_kit::component::button::Button::new(format!("btn-edit-{name}"))
+                        .secondary()
+                        .child(
+                            div()
+                                .text_size(px(content_btn_px(k.font_px())))
+                                .font_family(family.clone())
+                                .text_color(rgba(fg))
+                                .child("Edit"),
+                        )
+                        .w(px(160.))
+                        .h(px(101.))
+                        .on_click(move |_ev, _w, cx| {
+                            if let Some(this) = kb_edit.upgrade() {
+                                let _ = this.update(cx, |this, cx| {
+                                    this.open_buttons_alert(&name_edit, cx);
+                                });
+                            }
+                        }),
+                );
             let row = div()
                 .relative()
                 .w_full()
@@ -1903,3 +1903,319 @@ impl gpui_kit::component::list::ListDelegate for ShortcutsDelegate {
     }
 }
 
+impl Keyboard {
+    fn buttons_alert_count(&self) -> usize {
+        let extra = self
+            .settings
+            .btn_alert
+            .as_ref()
+            .and_then(|name| {
+                self.settings
+                    .buttons
+                    .get(&self.settings.btn_layer)
+                    .and_then(|m| m.get(name))
+            })
+            .is_some_and(|b| b.overridden) as usize;
+        self.settings.catalog.len() + extra
+    }
+
+    fn buttons_alert_rects_now(&self) -> duodeck_core::deck::ButtonsAlertRects {
+        let win = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: self.width,
+            h: self.height,
+        };
+        duodeck_core::deck::buttons_alert_rects(win, self.buttons_alert_count() as f32 * 56.0)
+    }
+
+    fn open_buttons_alert(&mut self, name: &str, cx: &mut Context<Self>) {
+        let layer = self.settings.btn_layer.clone();
+        let selected = self
+            .settings
+            .buttons
+            .get(&layer)
+            .and_then(|m| m.get(name))
+            .and_then(|b| b.action.as_ref())
+            .and_then(|(k, pl)| {
+                self.settings
+                    .catalog
+                    .iter()
+                    .position(|p| &p.kind == k && &p.payload == pl)
+            });
+        self.settings.btn_alert = Some(name.to_string());
+        self.settings.btn_alert_selected = selected;
+        let rects = self.buttons_alert_rects_now();
+        let max = (self.buttons_alert_count() as f32 * 56.0 - rects.list.h).max(0.0);
+        self.settings.btn_alert_scroll = selected
+            .map(|i| (i as f32 * 56.0 - rects.list.h / 2.0).clamp(0.0, max))
+            .unwrap_or(0.0);
+        self.settings.btn_alert_down = None;
+        // A stale pattern finger must not submit while the modal is open.
+        self.settings.pattern_drawing = None;
+        let task = cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(80))
+                .await;
+            let _ = this.update(cx, |this, cx| cx.notify());
+        });
+        self._tasks.push(task);
+        cx.notify();
+    }
+
+    fn close_buttons_alert(&mut self, cx: &mut Context<Self>) {
+        self.settings.btn_alert = None;
+        self.settings.btn_alert_down = None;
+        cx.notify();
+    }
+
+    fn apply_buttons_alert(&mut self, cx: &mut Context<Self>) {
+        let Some(name) = self.settings.btn_alert.take() else {
+            return;
+        };
+        self.settings.btn_alert_down = None;
+        let Some(idx) = self.settings.btn_alert_selected else {
+            cx.notify();
+            return;
+        };
+        let layer = self.settings.btn_layer.clone();
+        let path = home_bin("duo-buttons-config");
+        if idx < self.settings.catalog.len() {
+            let pname = self.settings.catalog[idx].name.clone();
+            self.settings_exec(
+                cx,
+                vec![path, "set".to_string(), layer, name, pname],
+            );
+        } else {
+            self.settings_exec(cx, vec![path, "reset".to_string(), layer, name]);
+        }
+        cx.notify();
+    }
+
+    fn buttons_alert_tap(&mut self, x: f32, y: f32, cx: &mut Context<Self>) {
+        let rects = self.buttons_alert_rects_now();
+        if !rects.list.contains(x, y) {
+            return;
+        }
+        let idx = ((y - rects.list.y + self.settings.btn_alert_scroll) / 56.0).floor() as i64;
+        if idx < 0 || idx as usize >= self.buttons_alert_count() {
+            return;
+        }
+        let row_y = rects.list.y + idx as f32 * 56.0 - self.settings.btn_alert_scroll;
+        if row_y < rects.list.y || row_y + 56.0 > rects.list.y + rects.list.h {
+            return;
+        }
+        self.settings.btn_alert_selected = Some(idx as usize);
+        cx.notify();
+    }
+}
+
+
+
+pub fn render_buttons_alert(k: &Keyboard, kb: &gpui::WeakEntity<Keyboard>) -> Div {
+    let lay = settings_layout(k.width, k.height);
+    let win = Rect {
+        x: 0.0,
+        y: 0.0,
+        w: lay.content.x + lay.content.w,
+        h: lay.content.y + lay.content.h,
+    };
+    let count = k.buttons_alert_count();
+    let rects = duodeck_core::deck::buttons_alert_rects(win, count as f32 * 56.0);
+    let fg = k.theme.text.to_u32_rgba();
+    let dim = k.theme.text_dim.to_u32_rgba();
+    let accent = k.theme.accent.to_u32_rgba();
+    let family = SharedString::from(k.config.font_family.clone());
+    let title_px = content_btn_px(k.font_px());
+
+    let mut root = div()
+        .absolute()
+        .left(px(0.))
+        .top(px(0.))
+        .w(px(win.w))
+        .h(px(win.h));
+    // Backdrop and panel emitted twice (fresh-subtree paint drop quirk,
+    // same workaround as render_reset_alert).
+    for _dup in 0..2 {
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(0.))
+                .top(px(0.))
+                .w(px(win.w))
+                .h(px(win.h))
+                .bg(rgba(0x00000099)),
+        );
+        root = root.child(
+            div()
+                .absolute()
+                .left(px(rects.panel.x))
+                .top(px(rects.panel.y))
+                .w(px(rects.panel.w))
+                .h(px(rects.panel.h))
+                .rounded(px(16.))
+                .bg(rgba(k.theme.panel_bg.to_u32_rgba()))
+                .border_1()
+                .border_color(rgba(accent)),
+        );
+    }
+    let duo_text = |root: Div, x: f32, y: f32, size: f32, color: u32, bold: bool, label: String| -> Div {
+        let mut root = root;
+        for _ in 0..2 {
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(x))
+                    .top(px(y))
+                    .w(px(rects.panel.w - 48.0))
+                    .h(px(size * 1.4))
+                    .child(
+                        div()
+                            .absolute()
+                            .left(px(0.))
+                            .top(px(0.))
+                            .w(px(rects.panel.w - 48.0))
+                            .flex()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .text_size(px(size))
+                                    .text_color(rgba(color))
+                                    .font_family(family.clone())
+                                    .font_weight(if bold {
+                                        FontWeight::BOLD
+                                    } else {
+                                        FontWeight(k.config.font_weight as f32)
+                                    })
+                                    .child(SharedString::from(label.clone())),
+                            ),
+                    ),
+            );
+        }
+        root
+    };
+    root = duo_text(
+        root,
+        rects.panel.x + 24.0,
+        rects.panel.y + 20.0,
+        title_px,
+        fg,
+        true,
+        "Assign function".to_string(),
+    );
+    let binding_name = k.settings.btn_alert.clone().unwrap_or_default();
+    root = duo_text(
+        root,
+        rects.panel.x + 24.0,
+        rects.panel.y + 20.0 + title_px * 1.35,
+        k.font_px(),
+        dim,
+        false,
+        format!("{}.{}", k.settings.btn_layer, binding_name),
+    );
+
+    let binding = k
+        .settings
+        .btn_alert
+        .as_ref()
+        .and_then(|name| {
+            k.settings
+                .buttons
+                .get(&k.settings.btn_layer)
+                .and_then(|m| m.get(name))
+        })
+        .cloned();
+    let mut texts: Vec<(String, u32)> = Vec::new();
+    for preset in &k.settings.catalog {
+        let is_current = binding
+            .as_ref()
+            .and_then(|b| b.action.as_ref())
+            .is_some_and(|(bk, pl)| *bk == preset.kind && *pl == preset.payload);
+        texts.push((
+            format!(
+                "{} {}",
+                if is_current { "\u{2713}" } else { " " },
+                preset.name
+            ),
+            if is_current && binding.as_ref().is_some_and(|b| b.overridden) {
+                accent
+            } else {
+                fg
+            },
+        ));
+    }
+    if binding.as_ref().is_some_and(|b| b.overridden) {
+        texts.push(("Reset to default".to_string(), 0xe06c75ff));
+    }
+    for (idx, (label, color)) in texts.iter().enumerate() {
+        let iy = rects.list.y + idx as f32 * 56.0 - k.settings.btn_alert_scroll;
+        if iy < rects.list.y || iy + 56.0 > rects.list.y + rects.list.h {
+            continue;
+        }
+        if k.settings.btn_alert_selected == Some(idx) {
+            root = root.child(
+                div()
+                    .absolute()
+                    .left(px(rects.list.x))
+                    .top(px(iy))
+                    .w(px(rects.list.w))
+                    .h(px(56.))
+                    .rounded(px(8.))
+                    .bg(rgba(k.theme.key_fill_pressed.to_u32_rgba())),
+            );
+        }
+        root = duo_text(
+            root,
+            rects.list.x + 20.0,
+            iy + 11.0,
+            k.font_px(),
+            *color,
+            false,
+            label.clone(),
+        );
+    }
+
+    let kb_cancel = kb.clone();
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(rects.cancel.x))
+            .top(px(rects.cancel.y))
+            .w(px(rects.cancel.w))
+            .h(px(rects.cancel.h))
+            .child(
+                gpui_kit::component::button::Button::new("btn-alert-cancel")
+                    .secondary()
+                    .label("CANCEL")
+                    .w(px(rects.cancel.w))
+                    .h(px(rects.cancel.h))
+                    .on_click(move |_ev, _w, cx| {
+                        if let Some(this) = kb_cancel.upgrade() {
+                            let _ = this.update(cx, |this, cx| this.close_buttons_alert(cx));
+                        }
+                    }),
+            ),
+    );
+    let kb_ok = kb.clone();
+    root = root.child(
+        div()
+            .absolute()
+            .left(px(rects.ok.x))
+            .top(px(rects.ok.y))
+            .w(px(rects.ok.w))
+            .h(px(rects.ok.h))
+            .child(
+                gpui_kit::component::button::Button::new("btn-alert-ok")
+                    .primary()
+                    .label("OK")
+                    .w(px(rects.ok.w))
+                    .h(px(rects.ok.h))
+                    .on_click(move |_ev, _w, cx| {
+                        if let Some(this) = kb_ok.upgrade() {
+                            let _ = this.update(cx, |this, cx| this.apply_buttons_alert(cx));
+                        }
+                    }),
+            ),
+    );
+    root
+}

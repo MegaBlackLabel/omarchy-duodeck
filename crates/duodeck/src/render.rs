@@ -235,6 +235,10 @@ impl Render for crate::keyboard::Keyboard {
                     return with_mouse(root.child(alert), cx);
                 }
             }
+            if self.settings.btn_alert.is_some() {
+                let alert = crate::settings_view::render_buttons_alert(self, &cx.weak_entity());
+                return with_mouse(root.child(alert), cx);
+            }
             if self.settings.open {
                 self.ensure_settings_entities(window, cx);
                 if let Some(d) = &self.deck {

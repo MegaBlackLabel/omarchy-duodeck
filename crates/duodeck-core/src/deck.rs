@@ -537,6 +537,61 @@ pub fn reset_alert_rects(window: Rect, text_h: f32) -> ResetAlertRects {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ButtonsAlertRects {
+    pub panel: Rect,
+    pub list: Rect,
+    pub cancel: Rect,
+    pub ok: Rect,
+}
+
+/// Modal preset picker for a pad button: panel centered in the window
+/// with a scrolling list area and Cancel/OK buttons at the bottom.
+pub fn buttons_alert_rects(window: Rect, list_content_h: f32) -> ButtonsAlertRects {
+    let pw = (window.w * 0.72).min(760.0);
+    let pad = 24.0;
+    let title_h = 64.0;
+    let bh: f32 = 84.0;
+    let gap = 16.0;
+    let bh = bh
+        .min((window.h - (pad + title_h + gap + gap + pad)).max(0.0))
+        .max(40.0);
+    let list_h = list_content_h
+        .min(window.h * 0.52)
+        .min((window.h - (pad + title_h + gap + gap + bh + pad)).max(0.0));
+    let ph = pad + title_h + gap + list_h + gap + bh + pad;
+    let panel = Rect {
+        x: window.x + (window.w - pw) / 2.0,
+        y: window.y + (window.h - ph) / 2.0,
+        w: pw,
+        h: ph,
+    };
+    let list = Rect {
+        x: panel.x + pad,
+        y: panel.y + pad + title_h + gap,
+        w: pw - pad * 2.0,
+        h: list_h,
+    };
+    let bw = (pw - pad * 2.0 - gap) / 2.0;
+    let by = panel.y + panel.h - pad - bh;
+    ButtonsAlertRects {
+        panel,
+        list,
+        cancel: Rect {
+            x: panel.x + pad,
+            y: by,
+            w: bw,
+            h: bh,
+        },
+        ok: Rect {
+            x: panel.x + pad + bw + gap,
+            y: by,
+            w: bw,
+            h: bh,
+        },
+    }
+}
+
 pub fn reset_alert_hit(r: &ResetAlertRects, x: f32, y: f32) -> Option<ResetHit> {
     if r.confirm.contains(x, y) {
         Some(ResetHit::Confirm)
@@ -839,6 +894,31 @@ mod tests {
             DeckHit::ModeTab(DeckView::Keys),
             "pad view button switches to keys"
         );
+    }
+
+    #[test]
+    fn buttons_alert_rects_centered_in_window() {
+        let win = Rect {
+            x: 0.0,
+            y: 0.0,
+            w: 1280.0,
+            h: 960.0,
+        };
+        let r = buttons_alert_rects(win, 18.0 * 56.0);
+        assert!(approx(r.panel.x + r.panel.w / 2.0, win.w / 2.0));
+        assert!(approx(r.panel.y + r.panel.h / 2.0, win.h / 2.0));
+        assert!(r.panel.x >= win.x && r.panel.y >= win.y);
+        assert!(r.panel.x + r.panel.w <= win.x + win.w + 0.5);
+        assert!(r.panel.y + r.panel.h <= win.y + win.h + 0.5);
+        assert!(r.list.h <= win.h * 0.52 + 0.5);
+        assert!(r.list.y >= r.panel.y && r.list.y + r.list.h <= r.panel.y + r.panel.h + 0.5);
+        for b in [r.cancel, r.ok] {
+            assert!(b.x >= r.panel.x && b.y >= r.panel.y);
+            assert!(b.x + b.w <= r.panel.x + r.panel.w + 0.5);
+            assert!(b.y + b.h <= r.panel.y + r.panel.h + 0.5);
+        }
+        assert!(r.cancel.x + r.cancel.w <= r.ok.x + 0.5);
+        assert!(approx(r.cancel.w, r.ok.w));
     }
 
     #[test]
