@@ -38,9 +38,30 @@ fn buttons_alert_label_px(font_px: f32) -> f32 {
 }
 
 /// Lock switch geometry: (track_w, track_h, thumb). Track height is
-/// 0.6x the 96px NumberInput row height.
+/// 0.6x the 96px number row height.
 fn lock_switch_dims() -> (f32, f32, f32) {
     (106.0, 58.0, 50.0)
+}
+
+/// Lock number row geometry: (width, height, stepper button width).
+/// Custom-drawn instead of gpui-kit NumberInput: with
+/// `Size::Size(38)` the kit renders text at 0.875 * 38 = 33px inside
+/// an editor whose line-height is fixed at 1.25rem (20px), so digit
+/// tops and bottoms were clipped.
+fn lock_num_dims() -> (f32, f32, f32) {
+    (340.0, 96.0, 64.0)
+}
+
+/// Stepped lock value and its config key for a +/- tap, clamped to
+/// 0..=86400. suspend_after / idle_lock step by 60, screensaver by 30.
+fn lock_stepped_value(cur: u32, idx: usize, increment: bool) -> (u32, &'static str) {
+    let (key, step) = match idx {
+        0 => ("suspend_after", 60_i64),
+        1 => ("idle_lock", 60),
+        _ => ("idle_screensaver", 30),
+    };
+    let d = if increment { step } else { -step };
+    ((cur as i64 + d).clamp(0, 86400) as u32, key)
 }
 
 const SHORTCUT_PIN_SIZE: f32 = 72.0;
@@ -591,23 +612,76 @@ fn render_lock_view(
         cw,
     ));
 
+    use gpui::StatefulInteractiveElement as _;
     let mut form = gpui_kit::component::form::Form::horizontal()
         .label_width(px(400.))
         .label_text_size(gpui::rems(k.font_px() / 16.0));
-    if let Some(inputs) = &k.lock_inputs {
-        for (i, label) in ["Suspend after (s)", "Idle lock (s)", "Screensaver (s)"]
-            .iter()
-            .enumerate()
-        {
-            form = form.child(
-                gpui_kit::component::form::field().label_fn(make_label(*label)).child(
-                    gpui_kit::component::input::NumberInput::new(&inputs[i])
-                        .with_size(gpui_kit::component::Size::Size(px(38.)))
-                        .w(px(340.))
-                        .h(px(96.)),
-                ),
-            );
-        }
+    // Custom stepper rows (see lock_num_dims): digits render at
+    // label_size with a normal line-height, so nothing clips.
+    let (num_w, num_h, step_w) = lock_num_dims();
+    let fill = k.theme.key_fill.to_u32_rgba();
+    for idx in 0..3 {
+        let label = ["Suspend after (s)", "Idle lock (s)", "Screensaver (s)"][idx];
+        let value = k.lock_cfg_value(idx).to_string();
+        let step_btn = |kb_btn: gpui::WeakEntity<Keyboard>, inc: bool, glyph: &'static str| {
+            let fam = family.clone();
+            div()
+                .id(SharedString::from(if inc {
+                    format!("lock-num-{idx}-plus")
+                } else {
+                    format!("lock-num-{idx}-minus")
+                }))
+                .w(px(step_w))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|this| this.bg(rgba(k.theme.key_fill_pressed.to_u32_rgba())))
+                .on_click(move |_ev, _w, cx| {
+                    if let Some(this) = kb_btn.upgrade() {
+                        let _ = this.update(cx, |this, cx| this.step_lock_value(idx, inc, cx));
+                    }
+                })
+                .child(
+                    div()
+                        .text_size(px(label_size))
+                        .text_color(rgba(fg))
+                        .font_family(fam)
+                        .child(glyph),
+                )
+        };
+        let row = div()
+            .flex()
+            .flex_row()
+            .w(px(num_w))
+            .h(px(num_h))
+            .rounded(px(10.))
+            .bg(rgba(fill))
+            .border_1()
+            .border_color(rgba(k.theme.text_dim.to_u32_rgba()))
+            .child(step_btn(kb.clone(), false, "-"))
+            .child(
+                div()
+                    .flex_1()
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .text_size(px(label_size))
+                            .text_color(rgba(fg))
+                            .font_family(family.clone())
+                            .child(SharedString::from(value)),
+                    ),
+            )
+            .child(step_btn(kb.clone(), true, "+"));
+        form = form.child(
+            gpui_kit::component::form::field()
+                .label_fn(make_label(label))
+                .child(row),
+        );
     }
     let switch_kb = kb.clone();
     let switch_now = !cfg.pattern_invisible;
@@ -1657,6 +1731,28 @@ mod tests {
     }
 
     #[test]
+    fn lock_number_row_dims_fit_value_and_steppers() {
+        let (w, h, btn_w) = lock_num_dims();
+        assert!((w - 340.0).abs() < 0.01);
+        assert!((h - 96.0).abs() < 0.01);
+        // Stepper buttons stay finger-sized, value area keeps room for digits.
+        assert!(btn_w >= 56.0);
+        assert!(w - 2.0 * btn_w >= 180.0);
+    }
+
+    #[test]
+    fn lock_stepped_value_steps_and_clamps() {
+        // suspend_after / idle_lock step by 60, screensaver by 30.
+        assert_eq!(lock_stepped_value(300, 0, true), (360, "suspend_after"));
+        assert_eq!(lock_stepped_value(300, 0, false), (240, "suspend_after"));
+        assert_eq!(lock_stepped_value(120, 1, true), (180, "idle_lock"));
+        assert_eq!(lock_stepped_value(0, 2, true), (30, "idle_screensaver"));
+        // Clamped to 0..=86400.
+        assert_eq!(lock_stepped_value(0, 1, false), (0, "idle_lock"));
+        assert_eq!(lock_stepped_value(86370, 0, true), (86400, "suspend_after"));
+    }
+
+    #[test]
     fn shortcut_rows_fit_enlarged_pin() {
         assert!((SHORTCUT_PIN_SIZE - 72.0).abs() < 0.01);
         assert!(SHORTCUT_ROW_H >= SHORTCUT_PIN_SIZE + 16.0);
@@ -1690,24 +1786,9 @@ impl Keyboard {
         cx.notify();
     }
 
-    fn on_lock_number_step(
-        &mut self,
-        idx: usize,
-        event: &gpui_kit::component::input::NumberInputEvent,
-        cx: &mut Context<Self>,
-    ) {
-        use gpui_kit::component::input::{NumberInputEvent, StepAction};
-        let (key, step): (&str, i64) = match idx {
-            0 => ("suspend_after", 60),
-            1 => ("idle_lock", 60),
-            _ => ("idle_screensaver", 30),
-        };
-        let d = match event {
-            NumberInputEvent::Step(StepAction::Increment) => step,
-            NumberInputEvent::Step(StepAction::Decrement) => -step,
-        };
+    fn step_lock_value(&mut self, idx: usize, increment: bool, cx: &mut Context<Self>) {
         let cur = self.lock_cfg_value(idx);
-        let v = (cur as i64 + d).clamp(0, 86400) as u32;
+        let (v, key) = lock_stepped_value(cur, idx, increment);
         if v == cur {
             return;
         }
@@ -1766,36 +1847,6 @@ impl Keyboard {
         window: &mut gpui::Window,
         cx: &mut Context<Self>,
     ) {
-        if self.lock_inputs.is_none() {
-            let mut inputs = Vec::new();
-            for idx in 0..3 {
-                let input = cx.new(|cx| {
-                    let mut state = gpui_kit::component::input::InputState::new(window, cx)
-                        .default_value(self.lock_cfg_value(idx).to_string());
-                    // Default step applies internally and emits no Step
-                    // event; disable it so on_lock_number_step owns changes.
-                    state.set_step(None::<gpui_kit::component::input::NumberStep>, window, cx);
-                    state
-                });
-                let sub = cx.subscribe(&input, move |this, _e, event, cx| {
-                    this.on_lock_number_step(idx, event, cx);
-                });
-                self.settings_subs.push(sub);
-                inputs.push(input);
-            }
-            self.lock_inputs = Some([inputs[0].clone(), inputs[1].clone(), inputs[2].clone()]);
-        }
-        if let Some(inputs) = &self.lock_inputs {
-            for idx in 0..3 {
-                let want = self.lock_cfg_value(idx).to_string();
-                let have = inputs[idx].read(cx).value().to_string();
-                if have != want {
-                    inputs[idx].update(cx, |state, cx| {
-                        state.set_value(want.clone(), window, cx);
-                    });
-                }
-            }
-        }
         if self.shortcuts_list.is_none() {
             let delegate = ShortcutsDelegate {
                 apps: self.settings.apps.clone(),
