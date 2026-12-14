@@ -29,6 +29,14 @@ fn content_btn_px(font_px: f32) -> f32 {
     (font_px * 1.15).clamp(18.0, 36.0)
 }
 
+/// OK/CANCEL label size in the Buttons Edit dialog: same size as
+/// the factory-reset confirmation dialog's buttons
+/// (`font_px * 1.15` in `deck_view::render_reset_alert`), clamped
+/// like the other content buttons.
+fn buttons_alert_label_px(font_px: f32) -> f32 {
+    content_btn_px(font_px)
+}
+
 /// Lock switch geometry: (track_w, track_h, thumb). Track height is
 /// 0.6x the 96px NumberInput row height.
 fn lock_switch_dims() -> (f32, f32, f32) {
@@ -1536,6 +1544,16 @@ mod tests {
     }
 
     #[test]
+    fn buttons_alert_label_px_matches_factory_reset_dialog() {
+        // The factory-reset confirmation dialog (render_reset_alert)
+        // labels its buttons at font_px * 1.15; the Buttons Edit
+        // dialog's OK/CANCEL must use that same size, not the kit
+        // default label size.
+        assert!((buttons_alert_label_px(28.0) - 28.0 * 1.15).abs() < 0.01);
+        assert!((buttons_alert_label_px(20.0) - 20.0 * 1.15).abs() < 0.01);
+    }
+
+    #[test]
     fn power_button_rect_is_sixty_percent() {
         let c = Rect {
             x: 256.0,
@@ -2186,7 +2204,13 @@ pub fn render_buttons_alert(k: &Keyboard, kb: &gpui::WeakEntity<Keyboard>) -> Di
             .child(
                 gpui_kit::component::button::Button::new("btn-alert-cancel")
                     .secondary()
-                    .label("CANCEL")
+                    .large()
+                    .child(
+                        div()
+                            .text_size(px(buttons_alert_label_px(k.font_px())))
+                            .font_family(family.clone())
+                            .child("CANCEL"),
+                    )
                     .w(px(rects.cancel.w))
                     .h(px(rects.cancel.h))
                     .on_click(move |_ev, _w, cx| {
@@ -2207,7 +2231,13 @@ pub fn render_buttons_alert(k: &Keyboard, kb: &gpui::WeakEntity<Keyboard>) -> Di
             .child(
                 gpui_kit::component::button::Button::new("btn-alert-ok")
                     .primary()
-                    .label("OK")
+                    .large()
+                    .child(
+                        div()
+                            .text_size(px(buttons_alert_label_px(k.font_px())))
+                            .font_family(family.clone())
+                            .child("OK"),
+                    )
                     .w(px(rects.ok.w))
                     .h(px(rects.ok.h))
                     .on_click(move |_ev, _w, cx| {
