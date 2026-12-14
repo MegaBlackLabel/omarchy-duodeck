@@ -25,6 +25,16 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
 
+/// Sync gpui-kit popover/menu surface colors from the duodeck
+/// (Omarchy-derived) theme so Kit menus match the deck panel.
+pub(crate) fn sync_popover_colors(cx: &mut App, theme: &duodeck_core::theme::Theme) {
+    let bg: gpui::Hsla = gpui::rgba(theme.panel_bg.to_u32_rgba()).into();
+    let fg: gpui::Hsla = gpui::rgba(theme.text.to_u32_rgba()).into();
+    let t = gpui_kit::component::theme::Theme::global_mut(cx);
+    t.popover = bg;
+    t.popover_foreground = fg;
+}
+
 fn main() {
     env_logger::init();
     signals::install();
@@ -86,6 +96,7 @@ fn main() {
             c.button_warning = danger;
             c.button_warning_foreground = fg;
         }
+        sync_popover_colors(cx, &theme);
         let touches: Rc<RefCell<VecDeque<gpui_linux::raw_touch::RawTouch>>> =
             Rc::new(RefCell::new(VecDeque::new()));
         let (touch_tx, touch_rx) = async_channel::unbounded::<()>();

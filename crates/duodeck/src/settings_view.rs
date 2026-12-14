@@ -29,6 +29,17 @@ fn content_btn_px(font_px: f32) -> f32 {
     (font_px * 1.15).clamp(18.0, 36.0)
 }
 
+/// Lock switch geometry: (track_w, track_h, thumb). Track height is
+/// 0.6x the 96px NumberInput row height.
+fn lock_switch_dims() -> (f32, f32, f32) {
+    (106.0, 58.0, 50.0)
+}
+
+const SHORTCUT_PIN_SIZE: f32 = 72.0;
+const BUTTONS_ROW_H: f32 = 112.0;
+
+const SHORTCUT_ROW_H: f32 = 96.0;
+
 use duodeck_core::deck::DeckLayout;
 use duodeck_core::layout::Rect;
 use duodeck_core::settings::{GovernorMode, LockCfg};
@@ -557,6 +568,7 @@ fn render_lock_view(
     }
     let switch_kb = kb.clone();
     let switch_now = !cfg.pattern_invisible;
+    let (track_w, track_h, thumb) = lock_switch_dims();
     use gpui::InteractiveElement as _;
     form = form.child(
         gpui_kit::component::form::field()
@@ -565,9 +577,9 @@ fn render_lock_view(
                 div()
                     .id("settings-hide-lines-switch")
                     .relative()
-                    .w(px(176.))
-                    .h(px(96.))
-                    .rounded(px(48.))
+                    .w(px(track_w))
+                    .h(px(track_h))
+                    .rounded(px(track_h / 2.0))
                     .bg(rgba(if cfg.pattern_invisible {
                         k.theme.accent.to_u32_rgba()
                     } else {
@@ -587,14 +599,14 @@ fn render_lock_view(
                         div()
                             .absolute()
                             .left(px(if cfg.pattern_invisible {
-                                176. - 88. - 4.
+                                track_w - thumb - 4.
                             } else {
                                 4.
                             }))
                             .top(px(4.))
-                            .w(px(88.))
-                            .h(px(88.))
-                            .rounded(px(44.))
+                            .w(px(thumb))
+                            .h(px(thumb))
+                            .rounded(px(thumb / 2.0))
                             .bg(rgba(0xffffffff)),
                     ),
             ),
@@ -931,12 +943,14 @@ fn render_buttons_view(
 
     let area = settings_list_rect(c, SettingsTab::Buttons);
     if let Some(rows) = k.settings.buttons.get(&k.settings.btn_layer) {
-        let catalog = k.settings.catalog.clone();
+        let catalog = &k.settings.catalog;
         let layer_name = k.settings.btn_layer.clone();
-        let mut form = gpui_kit::component::form::Form::horizontal()
-            .label_width(px(200.))
-            .label_text_size(gpui::rems(k.font_px() / 16.0));
-        for (name, binding) in rows.iter() {
+        let mut row_items: Vec<Div> = Vec::new();
+        for (i, (name, binding)) in rows.iter().enumerate() {
+            let row_abs_y = area.y + i as f32 * BUTTONS_ROW_H - k.settings.scroll_buttons;
+            if row_abs_y > area.y + area.h {
+                continue;
+            }
             let current_label = binding
                 .action
                 .as_ref()
@@ -959,38 +973,24 @@ fn render_buttons_view(
             let name_dd = name.clone();
             let overridden = binding.overridden;
             let catalog_dd = catalog.clone();
-            use gpui_kit::component::menu::DropdownMenu as _;
-            let dd = gpui_kit::component::button::Button::new(format!(
+            let btn = gpui_kit::component::button::DropdownButton::new(format!(
                 "btn-dd-{layer_name}-{name}"
             ))
-            .secondary()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .w_full()
+            .button(
+                gpui_kit::component::button::Button::new(format!("btn-cur-{name}"))
+                    .secondary()
                     .child(
                         div()
-                            .flex_1()
-                            .min_w_0()
                             .text_size(px(content_btn_px(k.font_px())))
                             .font_family(family.clone())
                             .text_color(rgba(label_color))
+                            .w(px(576.))
                             .truncate()
                             .child(current_label),
                     )
-                    .child(
-                        gpui_kit::component::Icon::new(
-                            gpui_kit::assets::IconName::ChevronDown,
-                        )
-                        .size(px(40.))
-                        .text_color(rgba(fg)),
-                    ),
+                    .w(px(596.))
+                    .h(px(101.)),
             )
-            .w(px(640.))
-            .h(px(101.))
-            .pl(px(20.))
-            .pr(px(20.))
             .dropdown_menu(move |menu, _window, _cx| {
                 let mut menu = menu;
                 for preset in &catalog_dd {
@@ -1045,22 +1045,28 @@ fn render_buttons_view(
                 }
                 menu
             });
-            form = form.child(
-                gpui_kit::component::form::field()
-                    .label_fn({
-                        let family = family.clone();
-                        let label_text = name.clone();
-                        let label_size = content_btn_px(k.font_px());
-                        move |_w: &mut gpui::Window, _cx: &mut gpui::App| {
-                            div()
-                                .text_size(px(label_size))
-                                .text_color(rgba(fg))
-                                .font_family(family.clone())
-                                .child(label_text.clone())
-                        }
-                    })
-                    .child(dd),
-            );
+            let row = div()
+                .relative()
+                .w_full()
+                .h(px(BUTTONS_ROW_H))
+                .child(text(
+                    k,
+                    name,
+                    content_btn_px(k.font_px()),
+                    fg,
+                    true,
+                    0.0,
+                    30.0,
+                    190.0,
+                ))
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(200.))
+                        .top(px(0.))
+                        .child(btn),
+                );
+            row_items.push(row);
         }
         root = root.child(
             div()
@@ -1075,7 +1081,7 @@ fn render_buttons_view(
                         .relative()
                         .top(px(-k.settings.scroll_buttons))
                         .w_full()
-                        .child(form),
+                        .children(row_items),
                 ),
         );
     }
@@ -1622,6 +1628,21 @@ mod tests {
         assert!((area.y - layer_bottom - 64.0).abs() < 0.01);
         assert!(area.y + area.h <= c.h - 16.0);
     }
+
+    #[test]
+    fn lock_switch_is_point_six_of_input_height() {
+        let (track_w, track_h, thumb) = lock_switch_dims();
+        // Input rows are 96px; the switch track is 0.6x that height.
+        assert!((track_h - 58.0).abs() < 0.01);
+        assert!((thumb - (track_h - 8.0)).abs() < 0.01);
+        assert!(track_w > thumb);
+    }
+
+    #[test]
+    fn shortcut_rows_fit_enlarged_pin() {
+        assert!((SHORTCUT_PIN_SIZE - 72.0).abs() < 0.01);
+        assert!(SHORTCUT_ROW_H >= SHORTCUT_PIN_SIZE + 16.0);
+    }
 }
 
 
@@ -1816,6 +1837,7 @@ impl gpui_kit::component::list::ListDelegate for ShortcutsDelegate {
     ) -> Option<Self::Item> {
         use gpui::InteractiveElement as _;
         let app = self.apps.get(index.row)?.clone();
+        let text_px = self.font_px * 1.5;
         let pinned = self.pins.iter().any(|p| p == &app.id);
         let kb = self.kb.clone();
         let id = app.id.clone();
@@ -1824,13 +1846,13 @@ impl gpui_kit::component::list::ListDelegate for ShortcutsDelegate {
             .items_center()
             .gap(px(14.))
             .w_full()
-            .h(px(64.))
+            .h(px(SHORTCUT_ROW_H))
             .child(
                 div()
                     .id(format!("pin-{id}"))
-                    .w(px(48.))
-                    .h(px(48.))
-                    .rounded(px(10.))
+                    .w(px(SHORTCUT_PIN_SIZE))
+                    .h(px(SHORTCUT_PIN_SIZE))
+                    .rounded(px(15.))
                     .bg(rgba(if pinned { self.accent } else { self.dark_fill }))
                     .border_1()
                     .border_color(rgba(self.muted))
@@ -1852,31 +1874,32 @@ impl gpui_kit::component::list::ListDelegate for ShortcutsDelegate {
                         } else {
                             gpui_kit::assets::IconName::PinOff
                         })
-                        .size(px(26.))
+                        .size(px(39.))
                         .text_color(rgba(if pinned { 0xffffffff } else { self.text })),
                     ),
             )
             .child(
                 div()
-                    .w(px(40.))
+                    .w(px(60.))
                     .flex()
                     .justify_center()
-                    .text_size(px(self.font_px))
+                    .text_size(px(text_px))
                     .text_color(rgba(self.text))
                     .font_family(self.font_family.clone())
                     .child(duodeck_core::apps::glyph(&app)),
             )
             .child(
                 div()
-                    .text_size(px(self.font_px))
+                    .text_size(px(text_px))
                     .text_color(rgba(self.text))
                     .font_family(self.font_family.clone())
                     .child(app.name.clone()),
             );
         Some(
             gpui_kit::component::list::ListItem::new(index.row)
-                .h(px(64.))
+                .h(px(SHORTCUT_ROW_H))
                 .child(row),
         )
     }
 }
+

@@ -274,6 +274,7 @@ impl Keyboard {
                 .update(cx, |this, cx| match this.theme_watcher.poll() {
                     Some(theme) => {
                         this.theme = theme;
+                        crate::sync_popover_colors(cx, &this.theme);
                         cx.notify();
                         true
                     }

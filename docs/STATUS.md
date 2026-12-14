@@ -424,3 +424,13 @@ Not done; no packages installed.
 - Buttons: レイヤーボタン列とリストの間にボタン1個分 (64px) のマージンを入れ、ステータステキストはそのマージン帯に配置。DropdownButton のキャレットは Kit 側が Medium 固定サイズのため、通常ボタン + `DropdownMenu` トレイト + 自前シェブロン (40px) に置換し、行サイズ (101px) に合わせた (ボタン全体のタップでメニューが開く)。
 - Shortcuts: リスト上下マージンは前ラウンドで実装済みのため変更なし (コンテンツインセットにより全体が下がる)。
 - 検証: cross build 成功 (sha256 `c4d907d7…`)、全タブを grim で確認。カスタムスイッチの ON/OFF (復元済み)、ドロップダウン開閉を確認。core 190 tests pass。レビュー指摘で Pattern の「Change again」がコンテンツ下端から4pxはみ出す問題を発見し、パターンブロック全体を上に寄せて修正済み。
+
+## 設定画面 polish 第4弾 (2026-12-13 JST)
+
+- 全タブの項目開始位置を Close ボタンの下 (インセット116px) に統一。
+- Lock: スイッチを自前実装 (0.6倍の106×58px、サム50px)。Kit Switch は最大44×24pxのため置換。NumberInput は高さ96px + `Size::Size(px(38))` で数字の上下クリップを解消。
+- Power / Factory Reset ボタンの高さを Close と同じ84pxに統一。
+- Shortcuts: ピン72px・行高96px・グリフ/アプリ名を1.5倍に拡大。
+- Buttons: レイヤーボタン列とリストの間にボタン1個分のマージン。ドロップダウンは Kit `DropdownButton` に戻し、メニュー背景色を gpui-kit テーマ同期 (`popover`/`popover_foreground` を Omarchy パレットから設定、起動時+テーマリロード時) でパネル色に合わせた。検証中に自前ドロップダウンも試作したが、この GPUI ビルドの fresh subtree 描画癖 (項目文字が描画されない) のため不採用。
+- 既知の制限: メニュー項目の文字サイズは Kit 固定 (`text_sm`) で拡大不可。メニューの初期スクロール位置が最下部に寄る癖がある (Kit popover の遅延測定起因とみられる)。項目はドラッグでスクロール可能。
+- 検証: cross build 成功 (sha256 `3b783bd8…`)、全タブを grim で確認。カスタムスイッチの ON/OFF (復元済み)、メニュー開閉を確認。core 190 tests pass。レビュー指摘で Buttons 行のスクロールずれ (culled 行のオフセット未補正) を修正。ドロップダウンのメニュー初期スクロールが最下部に寄る癖は Kit popover の測定起因で未解消 (項目はドラッグでスクロール可能)。
